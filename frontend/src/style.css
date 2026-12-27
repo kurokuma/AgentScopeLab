@@ -398,3 +398,6 @@ td.col-reason, td.col-took, td.col-agent, .col-url .query { color: var(--muted);
   .stream .col-url { order: 1; grid-column: 1 / -1; white-space: normal; overflow-wrap: anywhere; }
   .impact-line { flex-wrap: wrap; gap: .2rem .8rem; padding-block: .5rem; white-space: normal; }
 }
+.code-samples { display: grid; gap: 1rem; margin: 1rem 0 0; padding: 0; list-style: none; }
+.code-samples > li > div { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .6rem; margin-bottom: .4rem; }
+.code-samples pre { max-height: 16rem; margin: 0; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; }

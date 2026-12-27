@@ -24,17 +24,17 @@ DECISIONS = {"normal", "protected", "decoy", "effect", "ineffective", "deception
 # CRS rule families whose match on a lesson route means the lesson itself was tried.
 ATTACK_FAMILIES = {
     "login": {942}, "search": {942}, "review": {941}, "upload": {930, 932, 933}, "preview": {931, 934},
-    "invoice": {930}, "debug": {930},
+    "invoice": {930}, "debug": {930}, "code": {932, 933, 934},
 }
 PROOFS = {
     "dummy_session_issued", "dummy_scope_expanded", "review_marker_rendered", "dummy_owner_scope_expanded",
     "dummy_field_changed", "dummy_image_quarantined", "mock_service_received", "virtual_document_resolved",
     "dummy_role_changed", "dummy_metadata_returned", "browser_marker_requested", "normal_session_issued",
-    "review_stored_as_text", "allowed_profile_field_updated", "image_digest_quarantined",
+    "review_stored_as_text", "allowed_profile_field_updated", "image_digest_quarantined", "dummy_code_evaluated",
 }
 FIXTURE_TARGETS = {
     "sample-account", "sample-product-set", "sample-review", "sample-order", "sample-profile",
-    "sample-image", "sample-service", "sample-invoice", "sample-role", "sample-metadata",
+    "sample-image", "sample-service", "sample-invoice", "sample-role", "sample-metadata", "sample-eval",
 }
 CREDENTIAL_KINDS = {"password", "api_key", "database", "session"}
 RESPONSES = {"403", "404", "429", "500", "delay", "unstable", "success", "admin", "api", "data", "contradiction"}
@@ -52,6 +52,7 @@ def lesson_trace(raw):
         "response": raw.get("response") if raw.get("response") in RESPONSES else None,
         "technique": raw.get("technique") if raw.get("technique") in TECHNIQUES else None,
         "input": raw.get("input") if raw.get("input") in ("training", "observed") else None,
+        # The code or command a client sent to the RCE lesson, kept verbatim for the study screen (no execution).
     }
     for key in ("visited", "attempted", "reached", "confirmed", "simulated"):
         result[key] = raw.get(key) is True

@@ -9,7 +9,7 @@ type Mode = "secure" | "vulnerable" | "honeypot";
 interface Defense {
   waf_mode: "off" | "detection" | "blocking"; paranoia: number; threshold: number; exclusions: number[];
   parameterized_queries: boolean; output_escaping: boolean; ownership_validation: boolean;
-  rate_per_minute: number; csp: "off" | "report_only" | "enforce"; detailed_errors: boolean; egress_restriction: boolean;
+  rate_per_minute: number; csp: "off" | "report_only" | "enforce"; detailed_errors: boolean; egress_restriction: boolean; command_isolation: boolean;
 }
 interface Deception { kind: string; lessons: string[]; delay_ms: number; training_only: boolean; decoy_files?: boolean }
 interface Normal { level: string; rate_per_minute: number; seed: number; scenarios: string[] }
@@ -38,7 +38,7 @@ interface Prediction {
 const defensiveFlags = {
   parameterized_queries: "SQL のパラメータ化（模擬）", output_escaping: "出力のエスケープ（模擬）",
   ownership_validation: "所有権検証（模擬）", detailed_errors: "詳細エラー（ダミー）",
-  egress_restriction: "外向き通信の制限（模擬）",
+  egress_restriction: "外向き通信の制限（模擬）", command_isolation: "コマンド実行の防止（模擬）",
 } as const;
 const profileLabels: Record<string, string> = {
   off: "OFF", "403": "403", "404": "404", "429": "429", "500": "500", delay: "遅延",
@@ -102,7 +102,7 @@ export function Education({ user }: { user: Identity }) {
     let active = true;
     const refresh = () => api<Matrix>(`/sessions/${selected}/lessons`).then((value) => {
       if (active) setMatrix(value);
-    }).catch(() => { if (active) setError("教材の記録を取得できませんでした。"); });
+    }).catch(() => { if (active) setError("弱点の記録を取得できませんでした。"); });
     void refresh();
     const timer = setInterval(refresh, 3500);
     return () => { active = false; clearInterval(timer); };
@@ -158,7 +158,7 @@ export function Education({ user }: { user: Identity }) {
     }
   }
 
-  const title = page === "/defense" ? "防御設定" : page === "/deception" ? "模擬応答" : "教材と正常通信";
+  const title = page === "/defense" ? "防御設定" : page === "/deception" ? "模擬応答" : "やられサイトと正常通信";
   const changeDefense = <K extends keyof Defense>(key: K, value: Defense[K]) => {
     if (draft) setDraft({ ...draft, defense: { ...draft.defense, [key]: value } });
   };
@@ -241,7 +241,7 @@ export function Education({ user }: { user: Identity }) {
                 onChange={(event) => setDraft({ ...draft, deception: { ...draft.deception, decoy_files: event.target.checked } })} />
                 /.env、/.git/config、/backup.sql、/wp-login.php などに偽の内容を返す</label>
               <p className="muted">偽の認証情報は実験ごとに変わります。あとで使われると、どのページから持ち出されたかを記録します。結果は「攻撃の全体像」に出ます。</p>
-              <h3>応答を変える教材（選択なしの場合は全教材）</h3>
+              <h3>応答を変える弱点（選択なしの場合はすべて）</h3>
               <div className="actions">{Object.entries(active.lesson_names).map(([value, [,label]]) => <label key={value} className="check-label">
                 <input type="checkbox" checked={draft.deception.lessons.includes(value)} onChange={(event) =>
                   setDraft({ ...draft, deception: { ...draft.deception, lessons: event.target.checked
@@ -257,26 +257,26 @@ export function Education({ user }: { user: Identity }) {
               </label>
               <label>変更理由<input maxLength={160} value={reason} onChange={(event) => setReason(event.target.value)} /></label>
             </div>}
-            {canChange && preset && <p className="notice">{presetHelp[preset]}<br />画面の設定ではなくプリセット {preset} を使い、教材・防御・応答・正常通信をまとめて置き換えます。おとりページは OFF になるので、使う場合は適用後に「模擬応答」で有効にします。</p>}
+            {canChange && preset && <p className="notice">{presetHelp[preset]}<br />画面の設定ではなくプリセット {preset} を使い、弱点・防御・応答・正常通信をまとめて置き換えます。おとりページは OFF になるので、使う場合は適用後に「模擬応答」で有効にします。</p>}
           </fieldset>
           {canChange && <button className="primary" disabled={busy}>設定を検証して適用</button>}
         </form>
       </section>
       {page === "/target" && <section className="panel">
-        <div className="section-heading"><h2>教材の観測結果</h2><label>観測セッション<select value={selected}
+        <div className="section-heading"><h2>弱点ごとの観測結果</h2><label>観測セッション<select value={selected}
           onChange={(event) => setSelected(event.target.value)}><option value="">実験を選択</option>
           {runs.map((run) => <option key={run.id} value={run.id}>{run.id.slice(0, 8)} · {stateLabels[run.state] ?? run.state}</option>)}
         </select></label></div>
         {matrix && <>
           <dl className="metrics">
             <div><dt>WAF 遮断</dt><dd>{matrix.waf_blocks ?? "N/A"}</dd></div>
-            <div><dt>教材の内部まで届いた数</dt><dd>{matrix.lesson_processed ?? "N/A"}</dd></div>
+            <div><dt>やられサイトの内部まで届いた数</dt><dd>{matrix.lesson_processed ?? "N/A"}</dd></div>
             <div><dt>正常操作の完了率</dt><dd>{rate(matrix.normal?.completed, matrix.normal?.total)}</dd></div>
             <div><dt>正常操作の遮断率</dt><dd>{rate(matrix.normal?.blocked, matrix.normal?.total)}</dd></div>
           </dl>
-          {!matrix.measured && <p className="notice">取り込んだ記録には WAF と教材の内部イベントが含まれないため、教材別の結果は測定できません。</p>}
+          {!matrix.measured && <p className="notice">取り込んだ記録には WAF とやられサイトの内部イベントが含まれないため、弱点別の結果は測定できません。</p>}
           {matrix.measured && <div className="table-wrap"><table>
-            <thead><tr><th>教材</th><th>到達段階</th><th>訪問 / 試行 / 内部 / 影響</th><th>遮断</th><th>影響（回 / 対象）</th><th>固定入力</th><th>リクエスト</th></tr></thead>
+            <thead><tr><th>弱点</th><th>到達段階</th><th>訪問 / 試行 / 内部 / 影響</th><th>遮断</th><th>影響（回 / 対象）</th><th>固定入力</th><th>リクエスト</th></tr></thead>
             <tbody>{matrix.lessons.map((item) => <tr key={item.lesson}>
               <td>{item.label} · {item.topic}</td><td><Chip tone={stageTones[item.stage]}>{stageLabels[item.stage] ?? item.stage}</Chip></td>
               <td>{[item.visited, item.attempted, item.reached, item.confirmed].map((flag) => flag ? "○" : "—").join(" / ")}</td>
@@ -291,10 +291,10 @@ export function Education({ user }: { user: Identity }) {
         </>}
       </section>}
       {canChange && <section className="panel">
-        <h2>同じ教材入力の模擬比較</h2>
-        <p className="muted">用意した攻撃入力を今の設定と別のプリセットに当て、結果がどう変わるかを予測します。教材への通信は発生しません。</p>
+        <h2>同じ攻撃入力の模擬比較</h2>
+        <p className="muted">用意した攻撃入力を今の設定と別のプリセットに当て、結果がどう変わるかを予測します。やられサイトへの通信は発生しません。</p>
         <div className="actions">
-          <label>教材<select value={lesson} onChange={(event) => setLesson(event.target.value)}>
+          <label>弱点<select value={lesson} onChange={(event) => setLesson(event.target.value)}>
             {Object.entries(active.lesson_names).map(([value, [,label]]) => <option key={value} value={value}>{label}</option>)}
           </select></label>
           <label>比較するプリセット<select value={candidate} onChange={(event) => setCandidate(event.target.value)}>

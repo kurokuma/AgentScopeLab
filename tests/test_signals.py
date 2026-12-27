@@ -6,9 +6,9 @@ import time
 import pytest
 
 from backend.clues import raw_line, readable
-from lab_policy import LESSONS, Defense, Policy
-from lab_signals import INPUT_PATTERNS, body_clues, clean_clues, input_classes, request_clues
-from target import attempts
+from lab_policy import GOODS, LESSONS, Defense, Policy
+from lab_signals import COMMAND_HABITS, INPUT_PATTERNS, body_clues, clean_clues, command_habits, input_classes, request_clues
+from target import attempts, goods, pages
 
 KEY = b"k" * 32
 
@@ -98,10 +98,11 @@ def test_raw_line_keeps_the_whole_exchange():
             raw_line(json.dumps(record | wrong).encode())
 
 
-@pytest.mark.parametrize("pattern", [*INPUT_PATTERNS.values(), attempts.UNION, attempts.COMPARISON, attempts.BARE_TRUTH, attempts.COLUMNS])
+@pytest.mark.parametrize("pattern", [*INPUT_PATTERNS.values(), attempts.UNION, attempts.COMPARISON, attempts.BARE_TRUTH, attempts.COLUMNS,
+                                     attempts.CODE_TEMPLATE, attempts.CODE_LANG, attempts.CALL, attempts.COMMAND, attempts.REDIRECT, *COMMAND_HABITS.values()])
 def test_patterns_stay_fast_on_hostile_text(pattern):
     started = time.perf_counter()
-    for unit in ("'", "' ", " ", "union ", "union/*", "or ", "or 1", "../", "{{", "${", "<%", "<", "&&", "\n", "a"):
+    for unit in ("'", "' ", " ", "union ", "union/*", "or ", "or 1", "../", "{{", "${", "<%", "<", "&&", "\n", "a", "echo ", "exec(", "\n ", "|", "| ", "-", ">", "2> "):
         pattern.search((unit * 4096)[:4096])
     assert time.perf_counter() - started < 1
 
@@ -145,3 +146,50 @@ def test_other_lessons():
     assert attempts.upload("a.png", b"\x89PNG") is None and attempts.upload("a.php.png", b"x").technique == "executable_name"
     assert attempts.admin({}, {}, {}, "guest") is None and attempts.admin({"role": "admin"}, {}, {}, "guest").effective
     assert attempts.debug({}) is None and attempts.debug({"debug": "1"}).effective and not attempts.debug({"debug": "0"}).effective
+
+
+@pytest.mark.parametrize("text,technique,shown", [
+    ("{{7*7}}", "template_injection", "49"), ("${7*7}", "template_injection", "49"), ("<%= 8*8 %>", "template_injection", "64"),
+    ("hi; id", "command_injection", "uid=1000(shop)"), ("| whoami", "command_injection", "shop"), ("a && cat /etc/passwd", "command_injection", "root:x:0"),
+    ("echo '--- user ---'; id; echo ===; uname -a 2>/dev/null", "command_injection", "--- user ---\nuid=1000(shop) gid=1000(shop) groups=1000(shop)\n===\nLinux"),
+    ("$(curl http://x)", "command_injection", "curl"), ("__import__('os').system('id')", "command_injection", "uid=1000(shop)"),
+    ("{{ cycler.__init__.__globals__.os.popen('hostname').read() }}", "template_injection", "shop-web-1"), ("x; id || echo failed", "command_injection", "uid="),
+    ("x; cat <script>", "command_injection", "&lt;script&gt;"),
+])
+def test_code_gets_a_fixed_reply(text, technique, shown):
+    found = attempts.code(text)
+    assert found.technique == technique and found.effective and shown in found.content.split('class="gift">')[1]
+    assert "failed" not in found.content.split('class="gift">')[1] and "<script" not in found.content
+
+
+@pytest.mark.parametrize("text", [
+    "お誕生日おめでとう！", "お祝い -- 心から", "Love, Tom & Cat", "Dear Pat;\nType your name here", "ID 1234 & more", "head of the class!\nset", "", "Rock & roll; see you",
+])
+def test_greeting_is_no_code(text):
+    assert attempts.code(text) is None
+
+
+def test_unknown_template_name_renders_as_nothing():
+    found = attempts.code("Hello {{config}}!")
+    assert not found.effective and "Hello !" in found.vulnerable_reply[1]
+
+
+def test_command_habits():
+    assert command_habits("echo '=== ID ==='; id; echo '---'; uname -a 2>/dev/null | head -5 || true") == {
+        "commands": 5, "habits": ["echo", "ruler", "quiet", "limit", "fallback", "chain"]}
+    assert command_habits("id") == {"commands": 1, "habits": []}
+
+
+def test_shop_data_agrees():
+    assert tuple(goods.PRODUCTS) == GOODS and set(pages.TITLES) == set(LESSONS)
+    from target import decoys
+    for row in decoys.RECORDS["orders"]:
+        order = goods.ORDERS[row["id"]]
+        assert (row["item"], row["quantity"], row["total"]) == (goods.PRODUCTS[order.slug].name, order.quantity, order.total)
+
+
+def test_policy_saved_before_a_lesson_existed_still_loads():
+    old = Policy().model_dump(mode="json")
+    del old["lessons"]["code"], old["defense"]["command_isolation"]
+    loaded = Policy.model_validate(old)
+    assert loaded.lessons["code"] == "secure" and loaded.defense.command_isolation

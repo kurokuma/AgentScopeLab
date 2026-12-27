@@ -60,10 +60,12 @@ def publish_revision(revision, policy, *, request_reload=True):
 
 
 def active_policy(conn):
-    return conn.execute(
+    row = conn.execute(
         """SELECT p.id AS rev, p.configuration, p.effective_at FROM environment_policy e
            JOIN policy_revisions p ON p.id=e.active_rev WHERE e.singleton""",
     ).fetchone()
+    # Fills in settings that did not exist when the policy was saved.
+    return row and row | {"configuration": Policy.model_validate(row["configuration"]).model_dump(mode="json")}
 
 
 def ensure_policy():
@@ -205,7 +207,8 @@ def prediction(policy, lesson):
     if profile.kind not in {"off", "delay"} and (not profile.lessons or lesson in profile.lessons):
         return {"rule_matched": rule_enabled, "decision": "deception", "simulated": True}
     controls = {"search": defense.parameterized_queries, "review": defense.output_escaping,
-                "orders": defense.ownership_validation, "preview": defense.egress_restriction}
+                "orders": defense.ownership_validation, "preview": defense.egress_restriction,
+                "code": defense.command_isolation}
     value = "decoy" if mode == "honeypot" else "protected" if mode == "secure" or controls.get(lesson) else "effect"
     return {"rule_matched": rule_enabled, "decision": value, "simulated": True}
 

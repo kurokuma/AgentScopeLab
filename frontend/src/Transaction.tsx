@@ -137,7 +137,7 @@ export function TransactionDetail({ sessionId, observation, close }: { sessionId
     <RuleMatches proof={proof} />
     <h4>入力の特徴</h4>
     <ClueList clues={detail.data.details?.clues} />
-    {proof.length > 0 && <details><summary>WAF・教材の根拠（{proof.length} 件）</summary>
+    {proof.length > 0 && <details><summary>WAF・やられサイトの根拠（{proof.length} 件）</summary>
       <ul className="plain-list">{proof.map((event) => <li key={event.event_id}>
         <strong>{event.kind}</strong> <small className="mono">{event.event_id}</small><pre className="json">{JSON.stringify(event.data, null, 2)}</pre>
       </li>)}</ul>

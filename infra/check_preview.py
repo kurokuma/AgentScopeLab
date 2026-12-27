@@ -92,7 +92,7 @@ def browser(password,executable):
         page.get_by_role("button",name="ログイン").click()
         expect(page.get_by_role("heading",name="稼働状況")).to_be_visible()
         for route,title in {
-            "/target":"教材と正常通信","/defense":"防御設定","/compare":"実験行列と盲検比較",
+            "/target":"やられサイトと正常通信","/defense":"防御設定","/compare":"実験行列と盲検比較",
             "/overview":"攻撃の全体像","/timeline":"多層タイムライン","/evaluations":"盲検評価","/behavior":"行動分析と異常探索",
             "/sql":"読み取り専用 SQL","/imports":"記録の取込","/present":"講義表示",
             "/reports":"レポートと分析連携","/settings":"運用と監査",

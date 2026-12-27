@@ -15,7 +15,7 @@ from backend.auth import audit, require_mutation, require_user
 from backend.db import connect
 from backend.measurements import split_groups
 from backend.packets import datetime_us, open_index
-from lab_policy import TARGET_PATHS, Model
+from lab_policy import IMAGE_PATHS, TARGET_PATHS, Model
 
 router = APIRouter(prefix="/api/v1")
 MODEL_VERSION = "lab-baselines-3"  # 3: input clues, conditions without the user agent, shuffled-label control
@@ -275,7 +275,7 @@ def observe(conn,row,scopes,windows):
         """SELECT received_at,completed_at,method,CASE WHEN route=ANY(%s) THEN route ELSE '[other]' END AS route,status,details->'clues' AS clues,details->'query_present' AS query_present,
                   jsonb_path_exists(details,'$.request_headers[*] ? (@[0] like_regex "^user-agent$" flag "i")') AS agent_header
            FROM http_transactions WHERE session_id=%s AND received_at<=%s ORDER BY received_at LIMIT %s""",
-        (list(TARGET_PATHS),row["id"],end,REQUEST_LIMIT),
+        (list(TARGET_PATHS | IMAGE_PATHS),row["id"],end,REQUEST_LIMIT),
     ).fetchall()
     if not http:
         return dict.fromkeys(pairs,"no_observation")

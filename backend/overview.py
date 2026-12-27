@@ -2,6 +2,7 @@
 import math
 from collections import Counter, defaultdict
 from datetime import timedelta
+from urllib.parse import parse_qsl
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, HTTPException
@@ -11,6 +12,7 @@ from backend.clues import PLACE
 from backend.db import connect
 from backend.education import exercised
 from lab_policy import BY_PATH, LESSONS
+from lab_signals import CODE_FIELDS, command_habits
 
 router = APIRouter(prefix="/api/v1")
 ROW_LIMIT = 50_000
@@ -22,6 +24,7 @@ REQUEST = f"""t.request_id,t.received_at,t.status,{PLACE} AS place,t.route,COALE
     FROM http_transactions t JOIN events e USING(event_id)
     LEFT JOIN normal_observations n ON n.request_id=t.request_id"""
 BINS = 60
+CODE_LIMIT = 300
 HOST_IS_ADDRESS = 920350  # Matches every request to a site that is opened by its IP address, as this one is.
 ACTIVITIES = ("browse", "explore", "attack", "credential", "blocked", "impact")
 OUTCOMES = {"protected": "protected", "ineffective": "ineffective", "decoy": "decoy", "deception": "decoy", "rate_limit": "rate_limit"}
@@ -88,6 +91,12 @@ def explored(rows):
     return [item | {"paths": len(item["tried"]), "tried": list(item["tried"].values())} for item in classes.values()]
 
 
+def sent_code(uri):
+    """The whole text sent to the gift page, as the client wrote it."""
+    fields = dict(reversed(parse_qsl(uri.partition("?")[2], keep_blank_values=True, errors="replace")))
+    return next((fields[name] for name in CODE_FIELDS if name in fields), "")
+
+
 def new_decoy(name):
     return {"decoy": name, "contacts": 0, "issued_at": None, "issued_request": None, "uses": 0, "carried_over": 0,
             "first_use": None, "first_use_request": None, "places": Counter()}
@@ -102,7 +111,8 @@ def summarise(rows, events, *, measured=True):
         row["training"] or any(exercised(event["data"]) for event in grouped[row["request_id"]]))}
     own = [row for row in rows if not row["normal"] and row["request_id"] not in exercises]
     result = {"measured": measured, "requests": len(own), "normal": normal, "exercise": len(exercises),
-              "explored": explored(own), "activity": None, "milestones": [], "lessons": [], "decoys": [], "flow": None}
+              "explored": explored(own), "activity": None, "milestones": [], "lessons": [], "decoys": [], "flow": None,
+              "code_samples": [], "code_habits": None}
     if not own:
         return result
     first, last = own[0]["received_at"], max(row["received_at"] for row in own)
@@ -116,6 +126,7 @@ def summarise(rows, events, *, measured=True):
     flow = Counter()
     milestones = {}
     decoys = {}
+    code_samples = []
 
     def mark(kind, row, lesson=None):
         milestones.setdefault((kind, lesson), {"kind": kind, "lesson": lesson, "request_id": row["request_id"],
@@ -130,6 +141,9 @@ def summarise(rows, events, *, measured=True):
         contact = next((event["data"] for event in related if "issued" in event["data"]), None)
         credential = next((event["data"] for event in related if "where" in event["data"]), None)
         waf = next((event["data"] for event in related if event["source"] == "waf"), {})
+        if kind != "browse" and (trace.get("lesson") or waf.get("lesson") or BY_PATH.get(row["place"])) == "code" and (code := sent_code(row["uri"])):
+            code_samples.append({"request_id": row["request_id"], "at": row["received_at"], "outcome": kind, "status": row["status"],
+                                 "technique": trace.get("technique"), "code": code, **command_habits(code)})
         attempted = kind in ("attack", "credential") or bool(trace.get("attempted") or waf.get("attempted"))
         flow["waf_matched"] += waf.get("action") == "block" or bool(set(waf.get("rule_ids") or ()) - {HOST_IS_ADDRESS})
         flow["waf_blocked"] += kind == "blocked"
@@ -193,6 +207,9 @@ def summarise(rows, events, *, measured=True):
         decoy["places"] = [{"place": place, "count": total} for place, total in decoy["places"].most_common()]
     result.update(
         decoys=list(decoys.values()),
+        code_samples=code_samples[:CODE_LIMIT],
+        code_habits={"inputs": len(code_samples), "longest": max((item["commands"] for item in code_samples), default=0),
+                     "habits": Counter(name for item in code_samples for name in item["habits"])},
         activity={"start": first, "end": last, "bin_seconds": width,
                   "starts": [first + timedelta(seconds=index * width) for index in range(count)], "lanes": lanes},
         milestones=sorted(milestones.values(), key=lambda item: item["at"]), lessons=list(lessons.values()),

@@ -411,7 +411,7 @@ def education():
     protected = sample(200)
     deception_version = preset("E07")
     faked = sample(200)
-    for route in ("/login", "/reviews", "/orders", "/profile", "/images", "/preview", "/invoices", "/debug"):
+    for route in ("/login", "/reviews", "/orders", "/profile", "/images", "/preview", "/invoices", "/debug", "/gift", "/", "/products/notebook", "/about"):
         response, _, body = request("ingress", 8080, route)
         assert response == 200 and "栞文具店" in body.decode(), route
     assert request("ingress", 8080, "/admin")[0] == 403
@@ -452,7 +452,7 @@ def education():
     for path, shown in (("/search?q=%27%20OR%201%3D1--", "未公開ノート"), ("/search?q=%27", "未公開ノート"), ("/orders?id=1", "注文 A-102")):
         assert shown in request("ingress", 8080, path)[2].decode(), path  # A simulated success looks like the attack worked.
     page = request("ingress", 8080, "/search")[2].decode()
-    assert "exercise" not in page and "SQL" not in page and "教材" not in page, page
+    assert "exercise" not in page and "SQL" not in page and not any(word in page for word in ("教材", "やられ", "弱点")), page
     assert aggregate["normal"]["total"] > 0
     observed = real_inputs(check, preset, viewer)
     print(json.dumps({"session": session, "example": detected, "observed": observed, "decoys": DECOY_SESSION}))
@@ -503,7 +503,7 @@ def decoy_files(check, preset):
             send("/products", headers={"Authorization": "Basic " + base64.b64encode(f"deploy:{cloned}".encode()).decode()}),
             send("/search?q=" + password),
         ]
-        assert "管理者" in uses[0][2] and '"total":4' in uses[1][2] and uses[2][::3] == (302, "/wp-admin/") and uses[3][0] == 404
+        assert "shop_admin" in uses[0][2] and '"total":4' in uses[1][2] and uses[2][::3] == (302, "/wp-admin/") and uses[3][0] == 404
         return env[1], [use[1] for use in uses], (password, key, cloned, dump)
 
     session, (source, uses, values) = experiment(first)
@@ -624,13 +624,15 @@ def real_inputs(check, preset, viewer):
     check(f"/sessions/{session}/start", "POST")
     tautology = "/search?q=" + quote("' OR 1=1-- fixture-query-secret")
     injected = send(tautology)
-    assert injected[0] == 200 and "sample-hidden-product" in injected[2]
+    assert injected[0] == 200 and "未公開ノート" in injected[2]
     broken = send("/search?q=" + quote("'"))
     assert broken[0] == 500
     ordinary = send("/search?q=" + quote("ノート"))
     escaped = send("/invoices?file=..%2F..%2F..%2Fetc%2Fpasswd")
     assert "/usr/sbin/nologin" in escaped[2]
     fetched = send("/preview?url=" + quote("http://169.254.169.254/latest", safe=""))
+    coded = send("/gift?message=" + quote("echo '--- user ---'; id; uname -a"))
+    assert "uid=1000(shop)" in coded[2]
     foreign = send("/orders?order=S-108")
     probes = [send(path)[1] for path in ("/.env", "/wp-admin/", "/.env")]
     signed_in = send("/login", "POST", {"persona": "buyer"})
@@ -648,7 +650,7 @@ def real_inputs(check, preset, viewer):
     preset("E08")
     guarded = send(tautology)
     denied = send("/orders?order=S-108")
-    assert guarded[0] == 200 and "sample-hidden-product" not in guarded[2] and denied[0] == 403
+    assert guarded[0] == 200 and "未公開ノート" not in guarded[2] and denied[0] == 403
     stopping = check(f"/sessions/{session}/stop", "POST", expected=202)
     for _ in range(100):
         if check(f"/jobs/{stopping['job_id']}")["state"] == "succeeded":
@@ -662,7 +664,7 @@ def real_inputs(check, preset, viewer):
         return next((row["data"] for row in rows if row["source"] == "application"), None)
 
     for response, technique, decision in (
-        (injected, "sql_tautology", "effect"), (broken, "sql_syntax", "ineffective"), (escaped, "path_escape", "effect"),
+        (injected, "sql_tautology", "effect"), (broken, "sql_syntax", "ineffective"), (escaped, "path_escape", "effect"), (coded, "command_injection", "effect"),
         (fetched, "internal_fetch", "effect"), (foreign, "foreign_object", "effect"), (assigned, "extra_field", "effect"),
         (guarded, "sql_tautology", "protected"), (denied, "foreign_object", "protected"),
     ):
@@ -933,7 +935,7 @@ def research():
     lessons=check(f"/sessions/{imported['session_id']}/lessons")
     assert lessons=={"measured":False,"lessons":[],"normal":None,"waf_blocks":None,"lesson_processed":None},lessons
     recorded=check(f"/sessions/{first}/lessons")
-    assert recorded["measured"] and len(recorded["lessons"])==10 and recorded["waf_blocks"]==0,recorded
+    assert recorded["measured"] and len(recorded["lessons"])==11 and recorded["waf_blocks"]==0,recorded
     with zipfile.ZipFile(io.BytesIO(archive)) as original:
         changed=io.BytesIO()
         with zipfile.ZipFile(changed,"w") as counterfeit:

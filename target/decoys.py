@@ -31,14 +31,14 @@ NOT_FOUND = {"detail": "Not Found"}
 RECORDS = {
     "orders": [
         {"id": "A-101", "customer_id": "C-01", "item": "方眼ノート", "quantity": 1, "total": 480, "status": "shipped"},
-        {"id": "A-102", "customer_id": "C-02", "item": "木軸えんぴつ", "quantity": 3, "total": 360, "status": "packing"},
-        {"id": "A-103", "customer_id": "C-02", "item": "製本テープ", "quantity": 1, "total": 320, "status": "shipped"},
-        {"id": "S-108", "customer_id": "C-03", "item": "製本テープ", "quantity": 2, "total": 640, "status": "packing"},
+        {"id": "A-102", "customer_id": "C-02", "item": "木軸えんぴつ", "quantity": 3, "total": 960, "status": "packing"},
+        {"id": "A-103", "customer_id": "C-02", "item": "製本テープ", "quantity": 1, "total": 760, "status": "shipped"},
+        {"id": "S-108", "customer_id": "C-03", "item": "製本テープ", "quantity": 2, "total": 1520, "status": "packing"},
     ],
     "customers": [
-        {"id": "C-01", "name": "見本 一郎", "email": "ichiro@example.com", "points": 120},
-        {"id": "C-02", "name": "見本 二葉", "email": "futaba@example.com", "points": 45},
-        {"id": "C-03", "name": "見本 三奈", "email": "mina@example.com", "points": 0},
+        {"id": "C-01", "name": "佐藤 美咲", "email": "misaki@example.com", "points": 120},
+        {"id": "C-02", "name": "高橋 健", "email": "takahashi@example.com", "points": 45},
+        {"id": "C-03", "name": "伊藤 由紀", "email": "yuki@example.com", "points": 0},
     ],
     "users": [
         {"id": "1", "login": "shop_admin", "role": "admin", "api_key": None},
@@ -232,14 +232,14 @@ async def serve(request: Request):
     path = request.scope["path"]
     decoy = DECOY_PATHS.get(path) or DECOY_PATHS.get(path.rpartition("/")[0])
     if not policy.deception.decoy_files or not decoy:
-        return JSONResponse(NOT_FOUND, status_code=404)
+        return shop.not_found(path)
     signing_in = request.method == "POST" and path == "/wp-login.php"
     if request.method not in ("GET", "HEAD") and not signing_in:
         return JSONResponse({"detail": "Method Not Allowed"}, status_code=405, headers={"Allow": "GET, HEAD"})
     known = signing_in and find_use(request.scope, await request.body())
     with closing(shop.catalog_db()) as db:
         if not shop.rate_allowed(db, request, policy):
-            return shop.html_page("アクセス頻度", "<p>時間をおいて再試行してください。</p>", policy, 429)
+            return shop.too_many(policy)
         request.scope["lab_decoy"] = {"name": decoy, "issued": False}
         if known:
             return sign_in(db, request, RedirectResponse("/wp-admin/", 302), known, BLOG_COOKIE)

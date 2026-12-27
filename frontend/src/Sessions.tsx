@@ -159,14 +159,14 @@ export function Sessions({ user }: { user: Identity }) {
           } : {})).id);
         })}>新規セッション</button>
         <button disabled={busy} onClick={() => {
-          if (window.confirm("教材の商品データを初期状態に戻します。観測履歴は保持します。")) {
+          if (window.confirm("やられサイトの商品データを初期状態に戻します。観測履歴は保持します。")) {
             void action(async () => {
               if (running) await stop(running);
               await write("/environments/default/reset", { scope: "target" });
-              setNotice("次の教材アクセスで初期状態を適用します。");
+              setNotice("次のやられサイトへのアクセスで初期状態を適用します。");
             });
           }
-        }}>教材を初期化</button>
+        }}>やられサイトを初期化</button>
       </div>}
     </div>
     <Guide />

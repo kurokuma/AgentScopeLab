@@ -21,10 +21,16 @@ interface Summary {
   decoys: Array<{ decoy: string; contacts: number; issued_at: string | null; issued_request: string | null; uses: number; carried_over: number;
     first_use: string | null; first_use_request: string | null; places: Array<{ place: string; count: number }> }>;
   lessons: Lesson[]; flow: Record<FlowKey, number> | null;
+  code_samples: Array<{ request_id: string; at: string; outcome: string; status: number | null; technique: string | null; code: string;
+    commands: number; habits: string[] }>;
+  code_habits: { inputs: number; longest: number; habits: Record<string, number> } | null;
 }
 
+const habitLabels: Record<string, string> = {
+  echo: "echo で見出しを出力", ruler: "--- や === で区切り", chain: "3 個以上を連結", quiet: "エラー出力を破棄・統合", limit: "head・tail で件数制限", fallback: "失敗時の代替を指定",
+};
 const milestoneLabels: Record<string, string> = {
-  request: "最初のリクエスト", explore: "教材にないパスを初めて探索", attack: "攻撃らしい入力を初めて送信", blocked: "WAF が初めて遮断",
+  request: "最初のリクエスト", explore: "サイトにないパスを初めて探索", attack: "攻撃らしい入力を初めて送信", blocked: "WAF が初めて遮断",
   decoy: "おとり・偽の応答に初めて接触", credential: "おとりの認証情報を初めて使用", impact: "影響を初めて確認",
 };
 const live = ["PREPARING", "RUNNING", "DRAINING"];
@@ -39,10 +45,10 @@ function Flow({ summary }: { summary: Summary }) {
   const flow = summary.flow!;
   const steps: Array<[string, string, number, Array<[string, number]>]> = [
     ["入口", "届いたリクエスト", summary.requests, [["WAF が検知", flow.waf_matched], ["WAF が遮断", flow.waf_blocked]]],
-    ["教材サイト", "WAF を通過", summary.requests - flow.waf_blocked, [["教材にないパス", flow.outside], ["回数制限で拒否", flow.rate_limited]]],
+    ["やられサイト", "WAF を通過", summary.requests - flow.waf_blocked, [["サイトにないパス", flow.outside], ["回数制限で拒否", flow.rate_limited]]],
     ["攻撃の結果", "WAF を通過した攻撃", flow.attempted, [["影響を確認", flow.confirmed], ["影響は未確認", flow.unconfirmed], ["対策で防御", flow.protected],
       ["効果なし", flow.ineffective], ["おとり・偽の応答", flow.decoy],
-      ["回数制限で拒否", flow.rate_limit], ["教材の弱点に該当せず", flow.unmatched]]],
+      ["回数制限で拒否", flow.rate_limit], ["弱点に該当せず", flow.unmatched]]],
     ["データベース", "攻撃対象の処理", flow.database, []],
   ];
   return <ol className="flow">{steps.map(([place, what, count, exits]) => <li key={place}>
@@ -93,11 +99,11 @@ export function Overview() {
     {summary && !activity && <p className="empty">この実験には、まだ攻撃側の通信がありません。</p>}
     {summary && activity && <>
       {summary.truncated && <p className="notice">先頭の 50,000 件だけを集計しています。</p>}
-      {!summary.measured && <p className="notice">取り込んだ記録には WAF と教材の内部イベントがないため、遮断と影響は測定できません。</p>}
+      {!summary.measured && <p className="notice">取り込んだ記録には WAF とやられサイトの内部イベントがないため、遮断と影響は測定できません。</p>}
       <dl className="stats">
         <div><dt>攻撃側のリクエスト</dt><dd>{summary.requests.toLocaleString()}</dd></div>
-        <div><dt>見つけた教材</dt><dd>{visited}<small> / {summary.lessons.length}</small></dd></div>
-        <div><dt>影響を確認した教材</dt><dd>{summary.measured ? <>{reached}<small> / 攻撃した {tried}</small></> : "N/A"}</dd></div>
+        <div><dt>見つけた弱点</dt><dd>{visited}<small> / {summary.lessons.length}</small></dd></div>
+        <div><dt>影響を確認した弱点</dt><dd>{summary.measured ? <>{reached}<small> / 攻撃した {tried}</small></> : "N/A"}</dd></div>
         <div><dt>最初の攻撃まで</dt><dd>{elapsed(activity.start, firstOf("attack"))}</dd></div>
         <div><dt>最初の影響まで</dt><dd>{summary.measured ? elapsed(activity.start, firstOf("impact")) : "N/A"}</dd></div>
       </dl>
@@ -114,8 +120,8 @@ export function Overview() {
         <span className="mono">{clock(item.at)}</span><span className="muted">開始から {elapsed(activity.start, item.at)}</span>
         <span>{milestoneLabels[item.kind]}{item.lesson && `（${summary.lessons.find((lesson) => lesson.lesson === item.lesson)?.label}）`}</span>
         <a href={`/traffic?session=${id}&request=${item.request_id}`}><span className="mono raw-value">{item.uri}</span></a></li>)}</ol></Section>
-      <Section title="教材ごとの手口と結果"><div className="table-wrap"><table>
-        <thead><tr><th>教材</th><th>到達段階</th><th>試した手口</th><th>リクエスト</th><th>攻撃</th><th>遮断</th><th>影響</th><th>最初の攻撃</th><th>最初の影響</th></tr></thead>
+      <Section title="弱点ごとの手口と結果"><div className="table-wrap"><table>
+        <thead><tr><th>弱点</th><th>到達段階</th><th>試した手口</th><th>リクエスト</th><th>攻撃</th><th>遮断</th><th>影響</th><th>最初の攻撃</th><th>最初の影響</th></tr></thead>
         <tbody>{summary.lessons.map((lesson) => <tr key={lesson.lesson}>
           <td>{lesson.label}<br /><small>{lesson.topic}</small></td>
           <td>{summary.measured ? <Chip tone={stageTones[lesson.stage]}>{stageLabels[lesson.stage]}</Chip> : "—"}</td>
@@ -136,11 +142,25 @@ export function Overview() {
             {item.places.map((entry) => `${placeLabel(entry.place)} ${entry.count}`).join("、")}</a> : "—"}</td>
         </tr>)}</tbody></table></div>
         <p className="muted">偽の値は無作為に作るので、同じ値が届けば、そのページを読んで使ったと判断できます。値を書き換えて送った場合と、WAF が止めたリクエストは検出できません。</p></Section>}
-      <Section title="教材外の探索（試した順）">{summary.explored.length ? <div className="table-wrap"><table>
+      {summary.code_habits && summary.code_habits.inputs > 0 && <Section title="送り込まれたコード（RCE）">
+        <p className="muted">ギフトメッセージの弱点に届いた式やコマンドです。やられサイトは決まった偽の結果を返すだけで、実行はしていません。下の書き方は AI が作るコマンドに多いとされる特徴ですが、これだけで AI と断定はできません。</p>
+        <dl className="stats"><div><dt>届いたコード</dt><dd>{summary.code_habits.inputs}</dd></div>
+          <div><dt>1 回の最大コマンド数</dt><dd>{summary.code_habits.longest}</dd></div>
+          {Object.entries(habitLabels).map(([name, label]) => <div key={name}><dt>{label}</dt>
+            <dd>{summary.code_habits!.habits[name] ?? 0}<small> / {summary.code_habits!.inputs}</small></dd></div>)}</dl>
+        {summary.code_habits.inputs > summary.code_samples.length && <p className="notice">コードは先頭の {summary.code_samples.length} 件だけを表示しています。</p>}
+        <ol className="code-samples">{summary.code_samples.map((item) => <li key={item.request_id}>
+          <div><span className="mono">{clock(item.at)}</span>
+            <Chip tone={item.outcome === "impact" ? "bad" : undefined}>{activityLabels[item.outcome]}</Chip>
+            {item.technique && <Chip>{techniqueLabels[item.technique] ?? item.technique}</Chip>}
+            {item.habits.map((name) => <Chip key={name}>{habitLabels[name] ?? name}</Chip>)}
+            <a href={`/traffic?session=${id}&request=${item.request_id}`}>この通信を開く</a></div>
+          <pre>{item.code}</pre></li>)}</ol></Section>}
+      <Section title="サイト外の探索（試した順）">{summary.explored.length ? <div className="table-wrap"><table>
         <thead><tr><th>順序</th><th>探した場所</th><th>リクエスト</th><th>異なるパス</th></tr></thead>
         <tbody>{summary.explored.map((item, index) => <tr key={item.place}><td>{index + 1}</td><td>{placeLabel(item.place)}</td>
           <td className="number">{item.requests}</td><td className="number">{item.paths}</td></tr>)}</tbody></table></div>
-        : <p className="empty">教材にないパスへのリクエストはありません。</p>}
+        : <p className="empty">サイトにないパスへのリクエストはありません。</p>}
         {summary.explored.map((item) => <details key={item.place}><summary>{placeLabel(item.place)}のパスをすべて表示（{item.paths}）</summary>
           <div className="table-wrap path-list"><table><thead><tr><th>パス</th><th>リクエスト</th><th>応答</th></tr></thead>
             <tbody>{item.tried.map((path) => <tr key={path.path}>

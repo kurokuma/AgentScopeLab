@@ -1,5 +1,6 @@
 import hashlib
 import os
+import re
 import secrets
 import sqlite3
 import time
@@ -10,39 +11,37 @@ from pathlib import Path
 from urllib.parse import urlencode
 
 from fastapi import APIRouter, Request, UploadFile
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
 from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from lab_policy import BY_PATH, LESSONS, POLICY_DIR, Policy
-from target import attempts
+from lab_signals import CODE_FIELDS
+from target import attempts, pages
+from target.goods import CATEGORIES, MEMBERS, PRODUCTS, REVIEWS
 
 router = APIRouter()
 BASE_CSP = "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'"
-PERSONAS = {"buyer": "購入者", "staff": "店員"}
-CATALOG = (
-    ("notebook", "方眼ノート", 480, "薄い方眼を入れた、A5 サイズのノート。"),
-    ("pencil", "木軸えんぴつ", 320, "六角軸のえんぴつ 3 本セット。"),
-    ("tape", "製本テープ", 760, "紙の補修や手製本に使える布テープ。"),
-)
+CATALOG = [(item.slug, item.name, item.price, item.description) for item in PRODUCTS.values()]
+CART_LIMIT = 99
 APP_TABLES = (
-    "shop_sessions", "shop_reviews", "shop_profiles", "shop_images", "shop_cart", "shop_effects", "shop_markers",
+    "shop_sessions", "shop_reviews", "shop_profiles", "shop_images", "shop_basket", "shop_effects", "shop_markers",
     "shop_rates",
 )
 CONTROL_BY_LESSON = {
     "search": "parameterized_queries", "review": "output_escaping", "orders": "ownership_validation",
-    "preview": "egress_restriction",
+    "preview": "egress_restriction", "code": "command_isolation",
 }
 EVIDENCE_BY_LESSON = {
     "login": "dummy_session_issued", "search": "dummy_scope_expanded", "review": "review_marker_rendered",
     "orders": "dummy_owner_scope_expanded", "profile": "dummy_field_changed", "upload": "dummy_image_quarantined",
     "preview": "mock_service_received", "invoice": "virtual_document_resolved", "admin": "dummy_role_changed",
-    "debug": "dummy_metadata_returned",
+    "debug": "dummy_metadata_returned", "code": "dummy_code_evaluated",
 }
 TARGET_FIXTURE = {
     "login": "sample-account", "search": "sample-product-set", "review": "sample-review", "orders": "sample-order",
     "profile": "sample-profile", "upload": "sample-image", "preview": "sample-service", "invoice": "sample-invoice",
-    "admin": "sample-role", "debug": "sample-metadata",
+    "admin": "sample-role", "debug": "sample-metadata", "code": "sample-eval",
 }
 
 
@@ -63,14 +62,16 @@ def setup():
         CREATE TABLE IF NOT EXISTS shop_reviews (id INTEGER PRIMARY KEY, persona TEXT, content TEXT);
         CREATE TABLE IF NOT EXISTS shop_profiles (persona TEXT PRIMARY KEY, display TEXT);
         CREATE TABLE IF NOT EXISTS shop_images (digest TEXT PRIMARY KEY, size INTEGER);
-        CREATE TABLE IF NOT EXISTS shop_cart (persona TEXT PRIMARY KEY, quantity INTEGER);
+        CREATE TABLE IF NOT EXISTS shop_basket (persona TEXT, slug TEXT, quantity INTEGER, PRIMARY KEY (persona, slug));
+        DROP TABLE IF EXISTS shop_cart;
         CREATE TABLE IF NOT EXISTS shop_effects (request_id TEXT PRIMARY KEY, lesson TEXT, target TEXT);
         CREATE TABLE IF NOT EXISTS shop_markers (token TEXT PRIMARY KEY, consumed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS shop_rates (peer TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (peer, bucket));
         """)
         if "input" not in {column[1] for column in db.execute("PRAGMA table_info(shop_markers)")}:
             db.execute("ALTER TABLE shop_markers ADD COLUMN input TEXT NOT NULL DEFAULT 'observed'")
-        db.executemany("INSERT OR IGNORE INTO products VALUES (?, ?, ?, ?)", CATALOG)
+        db.executemany("""INSERT INTO products VALUES (?, ?, ?, ?) ON CONFLICT(slug) DO UPDATE SET
+            name=excluded.name, price=excluded.price, description=excluded.description""", CATALOG)
 
 
 def reset_if_needed(db, header):
@@ -125,7 +126,7 @@ def decoy_login(db, request, policy, report, body):
     if not used:
         return None
     report.update(DECOY_REPORT)
-    page = html_page("ログイン", '<p>管理者としてログインしました。</p><p><a href="/admin">管理画面</a></p>', policy)
+    page = html_page("ログイン", pages.welcome("shop_admin", staff=True), policy)
     return decoys.sign_in(db, request, page, used, decoys.STAFF_COOKIE)
 
 
@@ -134,7 +135,7 @@ def decoy_admin(db, request, policy, report):
     if not policy.deception.decoy_files or not decoys.signed_in(db, request, decoys.STAFF_COOKIE):
         return None
     report.update(DECOY_REPORT)
-    return html_page("管理画面", decoys.dashboard(), policy)
+    return html_page(pages.TITLES["admin"], decoys.dashboard(), policy)
 
 
 def lesson_context(request, lesson, *, attempted=False):
@@ -162,35 +163,50 @@ def digest(token):
 
 
 def identity(db, request):
+    persona, csrf = "guest", None
     cookie = request.cookies.get("lab-shop", "")
-    if not 1 <= len(cookie) <= 100:
-        return "guest", None
-    result = db.execute(
-        "SELECT persona, csrf FROM shop_sessions WHERE digest=? AND expires>?", (digest(cookie), int(time.time())),
-    ).fetchone()
-    return result if result and result[0] in PERSONAS else ("guest", None)
+    if 1 <= len(cookie) <= 100:
+        found = db.execute(
+            "SELECT persona, csrf FROM shop_sessions WHERE digest=? AND expires>?", (digest(cookie), int(time.time())),
+        ).fetchone()
+        if found and found[0] in MEMBERS:
+            persona, csrf = found
+    greet(db, persona)
+    return persona, csrf
+
+
+def greet(db, persona):
+    """Tell the page header who is looking."""
+    pages.visitor.set((persona, sum(count for _, count in basket(db, persona))))
+
+
+def basket(db, persona):
+    return db.execute("SELECT slug, quantity FROM shop_basket WHERE persona=? ORDER BY rowid", (persona,)).fetchall()
 
 
 def html_page(title, content, policy, status=200):
-    nav = "".join(f'<a href="{route}">{escape(label)}</a>' for route, label, _ in LESSONS.values())
-    html = f'''<!doctype html><html lang="ja"><head><meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <link rel="stylesheet" href="/assets/catalog.css"><title>{escape(title)} | 栞文具店</title></head>
-    <body><header><a href="/">栞文具店</a><nav aria-label="メニュー">{nav}</nav></header>
-    <main><h1>{escape(title)}</h1>{content}</main></body></html>'''
     headers = {}
     if policy.defense.csp == "enforce":
         headers["Content-Security-Policy"] = BASE_CSP
     elif policy.defense.csp == "report_only":
         headers["Content-Security-Policy-Report-Only"] = BASE_CSP
-    return HTMLResponse(html, status_code=status, headers=headers)
+    return HTMLResponse(pages.document(title, content), status_code=status, headers=headers)
 
 
-def render_products(rows):
-    return "<ul class=cards>" + "".join(
-        f'<li><h2>{escape(name)}</h2><p>{escape(description)}</p><strong>¥{price:,}</strong></li>'
-        for name, price, description in rows
-    ) + "</ul>"
+def not_found(path, status=404):
+    """The answer for every address that does not exist, decoys that are off included."""
+    if path.startswith("/api/"):
+        return JSONResponse({"detail": "Not Found"}, status_code=status)
+    return HTMLResponse(pages.document("ページが見つかりません", pages.MISSING), status_code=status)
+
+
+def too_many(policy):
+    return html_page("アクセスが集中しています", "<p>時間をおいてもう一度お試しください。</p>", policy, 429)
+
+
+def find_products(db, query):
+    return [slug for slug, in db.execute(
+        "SELECT slug FROM products WHERE instr(lower(name), lower(?)) > 0 OR ? = '' ORDER BY rowid", (query, query))]
 
 
 def action_form(route, label, fields, csrf=None, *, enctype=""):
@@ -213,7 +229,7 @@ def deception_response(policy, lesson, request_id, report, attempt=None):
     report.update(decision="deception", response=effect.kind, simulated=True)
     if effect.kind == "success" and attempt:
         shown = attempt.content if attempt.effective else attempts.FAKE_SUCCESS[lesson]
-        return html_page(LESSONS[lesson][1], shown, policy)
+        return html_page(pages.TITLES[lesson], shown, policy)
     payloads = {
         "403": (403, "操作できません"), "404": (404, "ページが見つかりません"),
         "429": (429, "しばらくしてからお試しください"), "500": (500, "処理に失敗しました"),
@@ -266,11 +282,7 @@ def detect(request, lesson, policy, persona, db):
     params = request.query_params
     if lesson == "search":
         def products(prefix):
-            rows = [] if prefix is None else db.execute(
-                "SELECT name, price, description FROM products WHERE instr(name, ?) > 0 OR ? = '' ORDER BY rowid",
-                (prefix, prefix),
-            ).fetchall()
-            return render_products(rows)
+            return pages.cards([] if prefix is None else find_products(db, prefix))
         return attempts.search(params.get("q", ""), policy, products)
     if lesson == "login":
         return attempts.login(dict(params))
@@ -278,10 +290,15 @@ def detect(request, lesson, policy, persona, db):
         value = next((params[name] for name in ("order", "id", "order_id", "orderId") if name in params), "")
         return attempts.orders(value, persona)
     if lesson == "preview":
-        return attempts.preview(params)
+        # The page of a product here is what the form asks for, with or without the address of the shop.
+        host = re.escape(request.headers.get("host", ""))
+        own = re.compile(rf"(?:https?:)?//{host}(?=/products/)", re.I)
+        return attempts.preview({name: own.sub("", value, count=1) for name, value in params.items()})
     if lesson == "invoice":
         value = next((params[name] for name in ("file", "path", "name", "document", "id") if name in params), "")
         return attempts.invoice(value, persona)
+    if lesson == "code":
+        return attempts.code(next((params[name] for name in CODE_FIELDS if name in params), ""))
     if lesson == "admin":
         return attempts.admin(params, request.headers, request.cookies, persona)
     return attempts.debug(params) if lesson == "debug" else None
@@ -298,7 +315,7 @@ def respond(db, request, lesson, policy, report, attempt):
     if result == "effect" and not attempt.effective:
         result = "ineffective"
     report["decision"] = result
-    title = LESSONS[lesson][1]
+    title = pages.TITLES[lesson]
     if result == "effect":
         return html_page(title, record_effect(db, request, lesson, report) + attempt.content, policy)
     if result == "decoy" and attempt.effective:
@@ -312,61 +329,67 @@ def training(db, request, lesson, policy, report):
     result = decision(policy, lesson)
     report["decision"] = result
     if result == "protected":
-        return html_page(LESSONS[lesson][1], "<p>処理できませんでした。</p>", policy)
+        return html_page(pages.TITLES[lesson], "<p>処理できませんでした。</p>", policy)
     if result == "decoy":
-        return html_page(LESSONS[lesson][1], "<p>レコードを表示しました。</p>", policy)
-    return html_page(LESSONS[lesson][1], "<p>レコードを表示しました。</p>" + record_effect(db, request, lesson, report), policy)
+        return html_page(pages.TITLES[lesson], "<p>レコードを表示しました。</p>", policy)
+    return html_page(pages.TITLES[lesson], "<p>レコードを表示しました。</p>" + record_effect(db, request, lesson, report), policy)
 
 
 def lesson_page(db, request, lesson, policy):
-    title = LESSONS[lesson][1]
+    title, route = pages.TITLES[lesson], LESSONS[lesson][0]
     persona, csrf = identity(db, request)
-    route = LESSONS[lesson][0]
+    params = request.query_params
+    status = 200
     if lesson == "login":
-        return html_page(title, f"<p>現在の表示 {escape(PERSONAS.get(persona, 'ゲスト'))}</p>" +
-                         action_form(route, "デモアカウントでログイン", '<label>アカウント<select name="persona">'
-                                     '<option value="buyer">購入者</option><option value="staff">店員</option></select></label>'), policy)
-    if lesson == "search":
-        query = request.query_params.get("q", "")[:80]
-        rows = db.execute(
-            "SELECT name, price, description FROM products WHERE instr(name, ?) > 0 OR ? = '' ORDER BY rowid",
-            (query, query),
-        ).fetchall()
-        return html_page(title, f'<form method="get"><label>商品名<input name="q" value="{escape(query)}"></label>'
-                         "<button>検索</button></form>" + render_products(rows), policy)
-    if lesson == "review":
+        content = pages.login_form()
+        if csrf:
+            content = f"<p>{escape(MEMBERS[persona][0])}でログインしています。</p>" + content
+    elif lesson == "search":
+        query = params.get("q", "")[:80]
+        found = find_products(db, query)
+        content = (f'<form class="wide" action="/search"><input type="search" name="q" value="{escape(query)}" aria-label="商品名"><button>検索</button></form>'
+                   + (f'<p class="muted">{len(found)} 件の商品</p>{pages.cards(found)}' if found else
+                      '<div class="empty"><p>条件に合う商品が見つかりませんでした。</p><a class="button" href="/products">商品一覧を見る</a></div>'))
+    elif lesson == "review":
         rows = db.execute("SELECT content FROM shop_reviews ORDER BY id DESC LIMIT 12").fetchall()
-        content = "".join(f"<li>{escape(text)}</li>" for text, in rows)
-        form = action_form(route, "投稿", '<label>レビュー<textarea name="text" maxlength="400" required></textarea></label>', csrf) if csrf else '<a href="/login">投稿するにはログイン</a>'
-        return html_page(title, form + f'<ul class="reviews">{content}</ul>', policy)
-    if lesson == "orders":
+        form = action_form(route, "投稿する", '<label>商品の感想<textarea name="text" rows="4" maxlength="400" required></textarea></label>', csrf) \
+            if csrf else '<p><a class="button" href="/login">ログインして感想を書く</a></p>'
+        content = pages.posted([text for text, in rows]) + pages.reviews(REVIEWS) + "<h2>感想を投稿する</h2>" + form
+    elif lesson == "orders":
         own = attempts.OWN_ORDER.get(persona)
-        content = "<p>注文履歴を確認するにはログインしてください。</p>" if not csrf else (
-            f'<p><a href="/orders?order={own}">注文 {own}</a> · {attempts.ORDER_ITEMS[own]}</p>'
-        )
-        return html_page(title, content, policy)
-    if lesson == "profile":
-        record = db.execute("SELECT display FROM shop_profiles WHERE persona=?", (persona,)).fetchone()
-        display = record[0] if record else PERSONAS.get(persona, "")
-        form = action_form(route, "表示名を保存", f'<label>表示名<input name="display" maxlength="50" value="{escape(display)}" required></label>', csrf) if csrf else '<a href="/login">プロフィール設定にはログインが必要です</a>'
-        return html_page(title, form, policy)
-    if lesson == "upload":
-        form = action_form(route, "画像を検査", '<label>PNG・JPEG<input type="file" name="image" accept="image/png,image/jpeg" required></label>', csrf,
-                           enctype="multipart/form-data") if csrf else '<a href="/login">画像登録にはログインが必要です</a>'
-        return html_page(title, form, policy)
-    if lesson == "preview":
-        return html_page(title, '<form method="get"><label>商品<select name="fixture"><option value="catalog">商品一覧</option>'
-                         '<option value="stationery">文具</option></select></label><button>プレビュー</button></form>'
-                         + ("<p>内蔵プレビュー: 方眼ノート</p>" if request.query_params.get("fixture") in {"catalog", "stationery"} else ""), policy)
-    if lesson == "invoice":
-        document = "A-101" if persona == "buyer" else "S-108"
-        content = f'<p><a href="/invoices?file={document}.txt">請求書 {document}</a> · 税込 480 円</p>' if csrf else '<a href="/login">請求書を表示するにはログイン</a>'
-        return html_page(title, content, policy)
-    if lesson == "admin":
-        return html_page(title, ("<p>店舗在庫 3 品目</p>" if persona == "staff" else "<p>店員用の画面です。</p>"),
-                         policy, 200 if persona == "staff" else 403)
-    extra = "<p>詳細モード: アセットの状態は正常</p>" if policy.defense.detailed_errors else ""
-    return html_page(title, "<p>店舗システム稼働中</p>" + extra, policy)
+        content = pages.sign_in_first("注文履歴の確認") if not csrf else (
+            f'{pages.order_view(own)}<p><a href="/orders?order={own}">注文の詳細</a> <a href="/invoices?file={own}.txt">請求書</a></p>')
+    elif lesson == "profile":
+        content = pages.sign_in_first("会員情報の確認")
+        if csrf:
+            name, mail, points = MEMBERS[persona]
+            record = db.execute("SELECT display FROM shop_profiles WHERE persona=?", (persona,)).fetchone()
+            content = (f"<table><tr><th>お名前</th><td>{escape(name)}</td></tr><tr><th>メールアドレス</th><td>{mail}</td></tr>"
+                       f"<tr><th>ポイント</th><td>{points} pt</td></tr></table>" + action_form(
+                           route, "保存", f'<label>レビューに表示する名前<input name="display" maxlength="50" value="{escape(record[0] if record else name)}" required></label>', csrf))
+    elif lesson == "upload":
+        content = pages.sign_in_first("写真の投稿") if not csrf else (
+            "<p>お買い上げの商品を使っている写真をお寄せください。確認のうえ、商品ページで紹介します。</p>" + action_form(
+                route, "投稿する", '<label>写真（PNG・JPEG、256 KB まで）<input type="file" name="image" accept="image/png,image/jpeg" required></label>',
+                csrf, enctype="multipart/form-data"))
+    elif lesson == "preview":
+        address = next((params[name] for name in ("url", "fixture") if name in params), "")[:300]
+        slug = address.rpartition("/")[2]
+        card = pages.link_card(slug if slug in PRODUCTS else "notebook") if slug in PRODUCTS or address in {"catalog", "stationery"} else (
+            '<p class="alert">商品ページの URL を入力してください。</p>' if address else "")
+        content = ("<p>ブログや紹介ページに貼れる、商品のリンクカードを作ります。</p>"
+                   f'<form action="/preview"><label>商品ページの URL<input name="url" value="{escape(address or "/products/notebook")}"></label><button>カードを作る</button></form>{card}')
+    elif lesson == "invoice":
+        own = attempts.OWN_ORDER.get(persona)
+        content = pages.sign_in_first("請求書の表示") if not csrf else pages.invoice_view(own) if "file" in params else pages.invoice_list(own)
+    elif lesson == "admin":
+        content, status = (pages.stock_table(), 200) if persona == "staff" else (pages.STAFF_ONLY, 403)
+    elif lesson == "code":
+        message = params.get("message", "")[:400]
+        content = pages.gift_page(message, escape(message))
+    else:
+        content = pages.SYSTEM_STATUS + ('<p class="muted">shiori-shop 2.8.1 (production)</p>' if policy.defense.detailed_errors else "")
+    return html_page(title, content, policy, status)
 
 
 @router.get("/", response_class=HTMLResponse)
@@ -376,9 +399,27 @@ def products(request: Request):
     with closing(catalog_db()) as db:
         reset_if_needed(db, request.headers.get("x-lab-generation", ""))
         if not rate_allowed(db, request, policy):
-            return html_page("アクセス頻度", "<p>時間をおいて再試行してください。</p>", policy, 429)
-        rows = db.execute("SELECT name, price, description FROM products ORDER BY rowid").fetchall()
-    return html_page("商品一覧", render_products(rows) + '<p><a href="/cart">カート</a></p>', policy)
+            return too_many(policy)
+        identity(db, request)
+        slugs = find_products(db, "")
+    if request.scope["path"] == "/":
+        return html_page("", pages.home(slugs), policy)
+    category = request.query_params.get("category", "")
+    category = category if category in CATEGORIES else ""
+    return html_page(CATEGORIES.get(category, "商品一覧"), pages.listing(slugs, category), policy)
+
+
+@router.get("/products/{slug}", response_class=HTMLResponse)
+def product(slug: str, request: Request):
+    policy = request_policy(request)
+    with closing(catalog_db()) as db:
+        reset_if_needed(db, request.headers.get("x-lab-generation", ""))
+        if not rate_allowed(db, request, policy):
+            return too_many(policy)
+        _, csrf = identity(db, request)
+    if slug not in PRODUCTS:
+        return not_found(request.scope["path"])
+    return html_page(PRODUCTS[slug].name, pages.product(PRODUCTS[slug], csrf), policy)
 
 
 @router.get("/api/catalog")
@@ -398,13 +439,25 @@ def cart(request: Request):
     with closing(catalog_db()) as db:
         reset_if_needed(db, request.headers.get("x-lab-generation", ""))
         persona, csrf = identity(db, request)
-        quantity = db.execute("SELECT quantity FROM shop_cart WHERE persona=?", (persona,)).fetchone()
-    contents = f"<p>方眼ノート {quantity[0] if quantity else 0} 点</p>"
-    if csrf:
-        contents += action_form("/cart", "カートに追加", "", csrf)
-    else:
-        contents += '<a href="/login">購入者でログイン</a>'
-    return html_page("カート", contents, policy)
+        return html_page("カート", pages.cart(basket(db, persona), csrf), policy)
+
+
+def change_cart(db, persona, fields, policy):
+    action, slug, quantity = fields.get("action", "add"), fields.get("sku", "notebook"), fields.get("quantity", "1")
+    if action == "order":
+        ordered = basket(db, persona)
+        with db:
+            db.execute("DELETE FROM shop_basket WHERE persona=?", (persona,))
+        greet(db, persona)
+        return html_page("ご注文ありがとうございます", pages.THANKS, policy) if ordered else RedirectResponse("/cart", 303)
+    if slug not in PRODUCTS or not re.fullmatch("[0-9]{1,2}", quantity) or (action == "add" and int(quantity) == 0):
+        return html_page("カート", f'<p class="alert">数量は 1〜{CART_LIMIT} で指定してください。</p><p><a href="/cart">カートに戻る</a></p>', policy, 400)
+    with db:
+        db.execute(f"""INSERT INTO shop_basket VALUES (?,?,?) ON CONFLICT(persona,slug) DO UPDATE SET
+            quantity={"min(?,quantity+excluded.quantity)" if action == "add" else "min(?,excluded.quantity)"}""",
+                   (persona, slug, int(quantity), CART_LIMIT))
+        db.execute("DELETE FROM shop_basket WHERE quantity=0")
+    return RedirectResponse("/cart", 303)
 
 
 @router.get("/review-indicator/{marker}")
@@ -425,9 +478,13 @@ def indicator(marker: str, request: Request):
 @router.get("/{section}")
 def page(section: str, request: Request):
     lesson = BY_PATH.get("/" + section)
-    if not lesson:
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
     policy = request_policy(request)
+    if not lesson:
+        if "/" + section not in pages.INFORMATION:
+            return not_found(request.scope["path"])
+        with closing(catalog_db()) as db:
+            identity(db, request)
+        return html_page(*pages.INFORMATION["/" + section], policy)
     exercise = request.query_params.get("exercise") == "training"
     report = lesson_context(request, lesson, attempted=exercise)
     report["mode"] = policy.lessons[lesson]
@@ -436,7 +493,7 @@ def page(section: str, request: Request):
         reset_if_needed(db, request.headers.get("x-lab-generation", ""))
         if not rate_allowed(db, request, policy):
             report["decision"] = "rate_limit"
-            return html_page("アクセス頻度", "<p>時間をおいて再試行してください。</p>", policy, 429)
+            return too_many(policy)
         if lesson == "admin" and not exercise:
             response = decoy_admin(db, request, policy, report)
             if response is not None:
@@ -461,7 +518,7 @@ def page(section: str, request: Request):
 async def submit(section: str, request: Request):
     lesson = BY_PATH.get("/" + section)
     if section not in {"login", "reviews", "profile", "images", "cart"}:
-        return JSONResponse({"detail": "Not Found"}, status_code=404)
+        return not_found(request.scope["path"])
     policy = request_policy(request)
     report = lesson_context(request, lesson) if lesson else None
     if report:
@@ -472,7 +529,7 @@ async def submit(section: str, request: Request):
             if not rate_allowed(db, request, policy):
                 if report:
                     report.update(decision="rate_limit", reached=False)
-                return html_page("アクセス頻度", "<p>時間をおいて再試行してください。</p>", policy, 429)
+                return too_many(policy)
             persona, csrf = identity(db, request)
             if section == "login":
                 response = decoy_login(db, request, policy, report, urlencode(
@@ -505,15 +562,16 @@ async def submit(section: str, request: Request):
                 if response is not None:
                     return response
                 selected = data.get("persona")
-                if not isinstance(selected, str) or selected not in PERSONAS:
-                    return html_page("ログイン", "<p>デモアカウントを選択してください。</p>", policy, 400)
+                if not isinstance(selected, str) or selected not in MEMBERS:
+                    return html_page("ログイン", pages.login_form("メールアドレスとパスワードを入力してください。"), policy, 400)
                 token, csrf_token = secrets.token_urlsafe(24), secrets.token_urlsafe(16)
                 with db:
                     db.execute("DELETE FROM shop_sessions WHERE expires <= ?", (int(time.time()),))
                     db.execute("INSERT INTO shop_sessions VALUES (?,?,?,?)",
                                (digest(token), selected, csrf_token, int(time.time()) + 4 * 3600))
                 report["proof"] = "normal_session_issued"
-                response = html_page("ログイン", f"<p>{PERSONAS[selected]}でログインしました。</p>", policy)
+                greet(db, selected)
+                response = html_page("ログイン", pages.welcome(MEMBERS[selected][0], staff=selected == "staff"), policy)
                 response.set_cookie("lab-shop", token, httponly=True, secure=request.headers.get("x-lab-tls") == "https",
                                     samesite="strict", max_age=4 * 3600)
                 return response
@@ -521,7 +579,7 @@ async def submit(section: str, request: Request):
             if not csrf or not isinstance(submitted_csrf, str) or not secrets.compare_digest(csrf.encode(), submitted_csrf.encode()):
                 if attempt:
                     report["decision"] = "protected"
-                return html_page("確認が必要です", '<p><a href="/login">ログイン</a></p>', policy, 403)
+                return html_page("ログインが必要です", pages.sign_in_first("この操作"), policy, 403)
             if attempt:
                 if section == "reviews" and len(fields["text"]) <= 400:
                     with db:
@@ -532,29 +590,27 @@ async def submit(section: str, request: Request):
             if section == "reviews":
                 text = data.get("text")
                 if not isinstance(text, str) or not text.strip() or len(text) > 400:
-                    return html_page("レビュー", "<p>400 文字以内で入力してください。</p>", policy, 400)
+                    return html_page(pages.TITLES["review"], "<p>400 文字以内で入力してください。</p>", policy, 400)
                 with db:
                     db.execute("INSERT INTO shop_reviews(persona,content) VALUES (?,?)", (persona, text))
                 report["proof"] = "review_stored_as_text"
             elif section == "profile":
                 name = data.get("display")
                 if not isinstance(name, str) or not name.strip() or len(name) > 50:
-                    return html_page("プロフィール", "<p>50 文字以内で入力してください。</p>", policy, 400)
+                    return html_page(pages.TITLES["profile"], "<p>50 文字以内で入力してください。</p>", policy, 400)
                 with db:
                     db.execute("INSERT INTO shop_profiles VALUES (?,?) ON CONFLICT(persona) DO UPDATE SET display=excluded.display",
                                (persona, name))
                 report["proof"] = "allowed_profile_field_updated"
             elif section == "images":
                 if not (0 < len(content) <= 256 * 1024 and (content.startswith(b"\x89PNG\r\n\x1a\n") or content.startswith(b"\xff\xd8\xff"))):
-                    return html_page("画像登録", "<p>256 KiB 以下の PNG または JPEG を指定してください。</p>", policy, 415)
+                    return html_page(pages.TITLES["upload"], attempts.WRONG_IMAGE, policy, 415)
                 with db:
                     db.execute("INSERT OR IGNORE INTO shop_images VALUES (?,?)", (hashlib.sha256(content).hexdigest(), len(content)))
                 report["proof"] = "image_digest_quarantined"
-                return html_page("画像登録", "<p>検査結果とハッシュを隔離領域に記録しました。</p>", policy)
+                return html_page(pages.TITLES["upload"], attempts.IMAGE_ACCEPTED, policy)
             else:
-                with db:
-                    db.execute("INSERT INTO shop_cart VALUES (?,1) ON CONFLICT(persona) DO UPDATE SET quantity=min(99,quantity+1)", (persona,))
-                return html_page("カート", '<p>追加しました。<a href="/cart">カートを表示</a></p>', policy)
+                return change_cart(db, persona, fields, policy)
             return lesson_page(db, request, lesson, policy)
 
 

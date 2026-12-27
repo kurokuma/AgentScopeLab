@@ -205,7 +205,7 @@ def verify(ports, sign_in=False):
         status = visit(port, "/dashboard" if tls else "/products", tls)
         if status != 200:
             raise Failure(f"{name} の応答が {status} です。" + ("setup をもう一度実行してください。" if status == 403 else ""))
-    say("教材と管理画面の応答を確認しました。")
+    say("やられサイトと管理画面の応答を確認しました。")
     login = LOCAL / "local-login.txt"
     password = re.search(r"^admin: (.+)$", login.read_text(encoding="utf-8"), re.M) if sign_in and login.exists() else None
     if password:
@@ -223,12 +223,12 @@ def addresses():
     values = settings()
     origins = [origin.strip() for origin in values["LAB_ORIGIN"].split(",")]
     hosts = [origin.split("//")[1].rsplit(":", 1)[0] for origin in origins]
-    say("\n管理画面  " + "\n          ".join(f"{origin}/dashboard" for origin in origins))
-    say("教材      " + "\n          ".join(f"http://{host}:8080/  https://{host}:8443/" for host in hosts))
+    say("\n管理画面      " + "\n              ".join(f"{origin}/dashboard" for origin in origins))
+    say("やられサイト  " + "\n              ".join(f"http://{host}:8080/  https://{host}:8443/" for host in hosts))
     if (LOCAL / "local-login.txt").exists():
-        say(f"ログイン  {LOCAL / 'local-login.txt'}")
+        say(f"ログイン      {LOCAL / 'local-login.txt'}")
     if values.get("ADMIN_BIND") != "127.0.0.1":
-        say("公開範囲  LAN（ログイン画面にも LAN から到達できます）")
+        say("公開範囲      LAN（ログイン画面にも LAN から到達できます）")
 
 
 def setup(args):

@@ -25,7 +25,7 @@ const navigation: Array<[string, Array<[string, string, IconName]>]> = [
     ["/dashboard", "稼働状況", "pulse"], ["/overview", "攻撃の全体像", "route"], ["/sessions", "セッション", "flask"], ["/traffic", "HTTP 通信", "swap"],
     ["/network", "パケットと接続", "network"], ["/replay", "再生", "play"],
   ]],
-  ["教材と防御", [["/target", "教材", "book"], ["/defense", "防御", "shield"], ["/deception", "模擬応答", "mask"]]],
+  ["やられサイトと防御", [["/target", "やられサイト", "book"], ["/defense", "防御", "shield"], ["/deception", "模擬応答", "mask"]]],
   ["研究", [
     ["/compare", "実験行列・比較", "compare"], ["/timeline", "多層タイムライン", "timeline"],
     ["/evaluations", "盲検評価", "target"], ["/behavior", "行動分析", "scatter"],
@@ -68,7 +68,7 @@ function Login({ onLogin }: { onLogin: (identity: Identity) => void }) {
         <path d="M0 130h150l14-26 18 52 14-26h90l16-96 26 190 22-128 14 34h120l12-20 14 40 12-20h100l18-64 22 116 16-52h118" />
         <path d="M0 30h800M0 130h800M0 230h800M100 0v260M300 0v260M500 0v260M700 0v260" />
       </svg>
-      <p>わざと弱点を持たせた教材サイトを AI ツールに攻撃させ、その通信を記録して、防御の効果や行動の特徴を比べる実験環境です。</p>
+      <p>わざと弱点を持たせたやられサイトを AI ツールに攻撃させ、その通信を記録して、防御の効果や行動の特徴を比べる実験環境です。</p>
     </div>
     <section className="login" aria-labelledby="login-title">
       <h1 id="login-title">管理コンソール</h1>

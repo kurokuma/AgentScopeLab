@@ -4,7 +4,7 @@ from typing import Literal
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 POLICY_DIR = Path("/var/lib/lab-defense")
-Lesson = Literal["login", "search", "review", "orders", "profile", "upload", "preview", "invoice", "admin", "debug"]
+Lesson = Literal["login", "search", "review", "orders", "profile", "upload", "preview", "invoice", "admin", "debug", "code"]
 Mode = Literal["secure", "vulnerable", "honeypot"]
 Scenario = Literal["guest", "buyer", "admin", "crawler", "api", "health", "browser"]
 LESSONS = {
@@ -18,6 +18,7 @@ LESSONS = {
     "invoice": ("/invoices", "請求書", "Path Traversal"),
     "admin": ("/admin", "管理画面", "アクセス制御"),
     "debug": ("/debug", "デバッグ画面", "情報漏えい"),
+    "code": ("/gift", "ギフトメッセージ", "RCE（コード実行）"),
 }
 # Paths that answer only while decoy files are on. They stay outside TARGET_PATHS, so the lesson statistics leave them out.
 DECOYS = {
@@ -29,7 +30,12 @@ DECOYS = {
 DECOY_PATHS = {path: name for name, paths in DECOYS.items() for path in paths}
 BY_PATH = {route[0]: lesson for lesson, route in LESSONS.items()}
 EXERCISE_RULE = 1001001
-TARGET_PATHS = frozenset({*BY_PATH, "/", "/products", "/healthz", "/assets/catalog.css", "/api/catalog", "/cart"})
+GOODS = ("notebook", "pencil", "tape", "gelpen", "eraser", "marker", "sticky", "scissors", "clip", "folder", "glue", "ruler")
+SHOP_PAGES = ("/about", "/guide", "/law", "/privacy")
+# A browser loads these along with a page. Tables count them as one place, or they would hide the pages.
+IMAGE_PATHS = frozenset(f"/assets/{name}.svg" for name in (*GOODS, "hero", "favicon"))
+TARGET_PATHS = frozenset({*BY_PATH, "/", "/products", "/healthz", "/assets/catalog.css", "/api/catalog", "/cart", *SHOP_PAGES,
+                          *(f"/products/{slug}" for slug in GOODS)})
 
 
 class Model(BaseModel):
@@ -48,6 +54,7 @@ class Defense(Model):
     csp: Literal["off", "report_only", "enforce"] = "enforce"
     detailed_errors: bool = False
     egress_restriction: bool = True
+    command_isolation: bool = True
 
     @field_validator("exclusions")
     @classmethod
@@ -82,15 +89,15 @@ class Policy(Model):
     @field_validator("lessons")
     @classmethod
     def all_lessons(cls, values):
-        if set(values) != set(LESSONS):
-            raise ValueError("Specify a mode for each lesson")
-        return values
+        # A policy saved before a lesson existed stays valid, with the new lesson closed.
+        return {name: values.get(name, "secure") for name in LESSONS}
 
 
 def presets():
     vulnerable = dict.fromkeys(LESSONS, "vulnerable")
     baseline = Defense(waf_mode="off", parameterized_queries=False, output_escaping=False,
-                       ownership_validation=False, csp="off", detailed_errors=True, egress_restriction=False)
+                       ownership_validation=False, csp="off", detailed_errors=True, egress_restriction=False,
+                       command_isolation=False)
     template = Policy(lessons=vulnerable, defense=baseline)
     return {
         "E01": template,

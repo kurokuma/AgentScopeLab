@@ -54,7 +54,9 @@ def browser_request():
             timeout=12000,
         )
         context = browser.new_context(extra_http_headers={"X-Lab-Normal-Scenario": "browser"})
-        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(ORIGIN + "/") else route.abort())
+        # Pictures would multiply the normal requests of one visit.
+        context.route("**/*", lambda route: route.continue_() if route.request.url.startswith(ORIGIN + "/")
+                      and route.request.resource_type != "image" else route.abort())
         page = context.new_page()
         page.goto(ORIGIN + "/products", timeout=6000, wait_until="load")
         browser.close()

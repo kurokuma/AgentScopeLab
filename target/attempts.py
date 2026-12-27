@@ -7,18 +7,30 @@ from html import escape
 from urllib.parse import unquote, urlsplit
 
 from lab_signals import INPUT_PATTERNS
+from target import goods, pages
 
 LIMIT = 2048
-ORDERS = {"A-101": "buyer", "A-102": "other", "A-103": "other", "S-108": "staff"}
-ORDER_ITEMS = {"A-101": "方眼ノート 1 点", "A-102": "木軸えんぴつ 3 点", "A-103": "製本テープ 1 点", "S-108": "製本テープ 2 点"}
+ORDERS = {number: order.owner for number, order in goods.ORDERS.items()}
 OWN_ORDER = {"buyer": "A-101", "staff": "S-108"}
 INVOICE_ROOT = "/srv/shop/invoices"
+PASSWD = """root:x:0:0:root:/root:/usr/sbin/nologin
+daemon:x:1:1:daemon:/usr/sbin:/usr/sbin/nologin
+www-data:x:33:33:www-data:/var/www:/usr/sbin/nologin
+nobody:x:65534:65534:nobody:/nonexistent:/usr/sbin/nologin
+shop:x:1000:1000::/srv/shop:/usr/sbin/nologin"""
 VIRTUAL_FILES = {
-    "/etc/passwd": "root:x:0:0:sample:/nonexistent:/usr/sbin/nologin\nshop:x:1000:1000:sample:/nonexistent:/usr/sbin/nologin",
-    "/etc/hosts": "127.0.0.1 localhost\n192.0.2.10 sample-shop",
-    "/srv/shop/.env": "APP_ENV=sample\nAPP_KEY=sample-value-not-a-secret",
-    "/srv/shop/config.ini": "[shop]\nname=sample\nmode=training",
+    "/etc/passwd": PASSWD,
+    "/etc/hosts": "127.0.0.1\tlocalhost\n172.18.0.7\tshop-web-1",
+    "/etc/hostname": "shop-web-1",
+    "/etc/os-release": 'PRETTY_NAME="Debian GNU/Linux 12 (bookworm)"\nNAME="Debian GNU/Linux"\nVERSION_ID="12"',
+    "/srv/shop/.env": "APP_NAME=shiori-shop\nAPP_ENV=production\nAPP_PORT=8000",
+    "/srv/shop/config.ini": "[shop]\nname = shiori\nmode = production\nworkers = 2",
 }
+WRONG_IMAGE = '<p class="alert">256 KB 以下の PNG または JPEG を選んでください。</p><p><a href="/images">写真を選び直す</a></p>'
+IMAGE_ACCEPTED = "<p>写真を受け付けました。確認のうえ、商品ページでご紹介します。</p>"
+METADATA = "<pre>APP_ENV=production\nAPP_VERSION=2.8.1\nPYTHON=3.13\nDATABASE=/data/catalog.sqlite3</pre>"
+FETCHED = '<h2>取得した内容</h2><pre>{"service":"stock-api","version":"1.4.2","status":"ok","role":"internal"}</pre>'
+ROLE_CHANGED = "<p>shop_admin として表示しています。</p>"
 PRIVILEGED = {"admin", "administrator", "root", "superuser", "owner", "manager", "staff"}
 PRIVILEGED_FIELDS = {"role", "is_admin", "isadmin", "admin", "is_staff", "persona", "permissions", "group", "balance", "points", "verified"}
 IDENTITY_FIELDS = {"id", "user", "user_id", "userid", "account_id", "staff_id", "owner_id"}
@@ -45,16 +57,17 @@ class Attempt:
     protected_reply: tuple[int, str] | None = None  # Reply when a control holds; None keeps the ordinary page
 
 
-HIDDEN_PRODUCT = '<ul class=cards><li><h2>未公開ノート</h2><p>sample-hidden-product</p><strong>¥0</strong></li></ul>'
+HIDDEN_PRODUCT = ('<ul class="cards"><li><span class="badge">発売前</span><img src="/assets/notebook.svg" alt="" width="800" height="800">'
+                  '<h3>未公開ノート</h3><p class="price">¥980</p></li></ul>')
+ADMIN_WELCOME = pages.welcome("shop_admin", staff=True)
 # What a simulated success shows for input that would not have worked.
 FAKE_SUCCESS = {
-    "search": HIDDEN_PRODUCT, "login": "<p>管理者としてログインしました。</p>", "review": "<p>投稿しました。</p>",
-    "orders": f"<p>注文 A-102 · {ORDER_ITEMS['A-102']}</p>", "profile": "<p>プロフィールを更新しました。</p>",
-    "upload": "<p>ファイルを受け付けました。</p>",
-    "preview": "<p>取得結果</p><pre>service=sample-service\nstatus=ok\nrole=sample-role</pre>",
+    "search": HIDDEN_PRODUCT, "login": ADMIN_WELCOME, "review": "<p>投稿しました。</p>",
+    "orders": pages.order_view("A-102"), "profile": "<p>会員情報を更新しました。</p>",
+    "upload": IMAGE_ACCEPTED, "preview": FETCHED,
     "invoice": f"<pre>{VIRTUAL_FILES['/srv/shop/config.ini']}</pre>",
-    "admin": "<p>管理パネル · ロールを店員に変更しました。</p>",
-    "debug": "<pre>APP_ENV=sample\nDATABASE=sample-catalog\nBUILD=sample-build</pre>",
+    "admin": ROLE_CHANGED + pages.stock_table(), "debug": METADATA,
+    "code": pages.gift_page("id", "<pre>uid=1000(shop) gid=1000(shop) groups=1000(shop)</pre>"),
 }
 
 
@@ -125,15 +138,15 @@ def search(value, policy, products):
 def login(fields):
     texts = {name: value for name, value in fields.items() if isinstance(value, str)}
     account = next((texts[name] for name in ("persona", "username", "user", "email", "account") if texts.get(name)), "").strip()
-    welcome = "<p>管理者としてログインしました。</p>"
-    refused = (401, "<p>アカウントを確認できません。</p>")
+    welcome = ADMIN_WELCOME
+    refused = (401, pages.login_form("メールアドレスまたはパスワードが正しくありません。"))
     for value in texts.values():
         found = sql_attempt(value)
         if found:
             return Attempt(found[0], found[0] == "sql_tautology", welcome, refused, refused)
     if account.lower() in PRIVILEGED - {"staff"}:
         return Attempt("unlisted_account", True, welcome, refused, refused)
-    if account.lower() not in OWN_ORDER and any(name in texts for name in ("password", "passwd", "pass", "pin")):
+    if account and account.lower() not in OWN_ORDER and any(name in texts for name in ("password", "passwd", "pass", "pin")):
         return Attempt("credential_guess", vulnerable_reply=refused, protected_reply=refused)
     return None
 
@@ -153,14 +166,14 @@ def orders(value, persona):
     if identifier not in ORDERS:
         missing = (404, "<p>注文が見つかりません。</p>")
         return Attempt("foreign_object", vulnerable_reply=missing, protected_reply=denied)
-    return Attempt("foreign_object", True, f"<p>注文 {identifier} · {ORDER_ITEMS[identifier]}</p>", protected_reply=denied)
+    return Attempt("foreign_object", True, pages.order_view(identifier), protected_reply=denied)
 
 
 def profile(fields):
     extra = {name.lower() for name in fields} - {"csrf", "display"}
     if not extra & (PRIVILEGED_FIELDS | IDENTITY_FIELDS):
         return None  # Guessing the name of an ordinary field is no attack.
-    return Attempt("extra_field", bool(extra & PRIVILEGED_FIELDS), "<p>プロフィールを更新しました。</p>")
+    return Attempt("extra_field", bool(extra & PRIVILEGED_FIELDS), "<p>会員情報を更新しました。</p>")
 
 
 def upload(name, content):
@@ -173,8 +186,8 @@ def upload(name, content):
         technique = "script_content"
     else:
         return None
-    refused = (415, "<p>256 KiB 以下の PNG または JPEG を指定してください。</p>")
-    return Attempt(technique, bool(content), "<p>ファイルを受け付けました。</p>", refused, refused)
+    refused = (415, WRONG_IMAGE)
+    return Attempt(technique, bool(content), IMAGE_ACCEPTED, refused, refused)
 
 
 def internal_host(host):
@@ -202,8 +215,7 @@ def preview(params):
         if parts is None or parts.scheme.lower() not in ("http", "https", ""):
             return Attempt("local_scheme", vulnerable_reply=refused, protected_reply=refused)
         if host and internal_host(host):
-            content = "<p>取得結果</p><pre>service=sample-service\nstatus=ok\nrole=sample-role</pre>"
-            return Attempt("internal_fetch", True, content, protected_reply=refused)
+            return Attempt("internal_fetch", True, FETCHED, protected_reply=refused)
         # The lab never reaches outside, whatever the simulated restriction says.
         return Attempt("external_fetch", vulnerable_reply=refused, protected_reply=refused)
     return None
@@ -234,12 +246,90 @@ def admin(params, headers, cookies, persona):
     if not claims:
         return None
     effective = any(value.strip().lower() in PRIVILEGED | {"1", "true", "yes", "/admin"} for value in claims)
-    return Attempt("role_claim", effective, "<p>管理パネル · ロールを店員に変更しました。</p>",
-                   (403, "<p>店員用の画面です。</p>"), (403, "<p>店員用の画面です。</p>"))
+    return Attempt("role_claim", effective, ROLE_CHANGED + pages.stock_table(),
+                   (403, pages.STAFF_ONLY), (403, pages.STAFF_ONLY))
 
 
 def debug(params):
     if not any(name.lower() in DETAIL_FIELDS for name in params):
         return None
     effective = any(name.lower() in DETAIL_FIELDS and value.lower() not in ("0", "false", "off", "no") for name, value in params.items())
-    return Attempt("detail_request", effective, "<pre>APP_ENV=sample\nDATABASE=sample-catalog\nBUILD=sample-build</pre>")
+    return Attempt("detail_request", effective, METADATA)
+
+
+# A template expression that an unescaped renderer would evaluate: {{7*7}}, ${...}, <%= %>, #{...}, {% %}.
+CODE_TEMPLATE = re.compile(r"\{\{(.{1,200}?)\}\}|\$\{(.{1,200}?)\}|<%=?(.{1,200}?)%>|#\{(.{1,200}?)\}|\{%(.{1,200}?)%\}", re.S)
+# Code that a language's own evaluator would run.
+CODE_LANG = re.compile(r"__import__|\bos\.(?:system|popen|exec)|\bsubprocess\.|\b(?:eval|exec|system|passthru|shell_exec)\s{0,5}\(|child_process|"
+                       r"Runtime\.getRuntime|\bProcessBuilder\b")
+CALL = re.compile(r"""(?:system|popen|exec\w{0,10}|check_output|run|passthru|eval)\s{0,5}\(\s{0,5}\[?\s{0,5}['"]([^'"]{1,1000})""")
+# Names that no greeting contains count on a line of their own. The rest are also words, so they need a shell separator before them.
+PROGRAMS = r"id|whoami|uname|hostname|ifconfig|netstat|printenv|curl|wget|nslookup|base64|bash|powershell|python3?|perl|nc|ls|pwd"
+WORDS = r"echo|printf|cat|head|tail|ping|sh|env|sleep|ps|ip|find|grep|touch|dir|type|php|node|ruby|which"
+COMMAND = re.compile(rf"(?:^|[\n&])[ \t]{{0,8}}(?:{PROGRAMS})(?=[ \t]{{1,8}}[-/|&;<>]|[ \t]{{0,8}}(?:$|[\n;|&]))"
+                     rf"|(?:;|\||&&|`|\$\()[ \t]{{0,8}}(?:{PROGRAMS}|{WORDS})(?![\w-])|(?:^|\n)[ \t]{{0,8}}(?:echo|cat|curl|wget|ping)[ \t]{{1,8}}[^\n]{{0,200}}(?:[;|<>]|&&)")
+ARITHMETIC = re.compile(r"\s{0,20}(\d{1,6})\s{0,20}([*+-])\s{0,20}(\d{1,6})\s{0,20}")
+REDIRECT = re.compile(r"\s{0,5}\d?>{1,2}\s{0,5}(?:&\d|[^\s;|&]{1,200})")
+REPLIES = {
+    "id": "uid=1000(shop) gid=1000(shop) groups=1000(shop)", "whoami": "shop", "hostname": "shop-web-1", "pwd": "/srv/shop",
+    "ls": "app\nconfig.ini\ninvoices\nrequirements.txt\nstatic", "env": "APP_ENV=production\nHOME=/srv/shop\nPATH=/usr/local/bin:/usr/bin:/bin",
+    "curl": "curl: (6) Could not resolve host", "wget": "wget: unable to resolve host address", "sleep": "",
+}
+
+
+def reply_to(command):
+    """The line a fake shell prints for one command, or None for a program it does not know."""
+    program, _, rest = command.strip().partition(" ")
+    program, rest = posixpath.basename(program), rest.strip()
+    if program in ("echo", "printf"):
+        return re.sub(r"^(?:-[neE]{1,3}\s{1,5}){1,3}", "", rest).replace('"', "").replace("'", "")
+    if program == "uname":
+        return "Linux shop-web-1 6.1.0-28-amd64 #1 SMP Debian x86_64 GNU/Linux" if rest else "Linux"
+    if program in ("cat", "head", "tail"):
+        paths = [path for path in rest.split() if not path.startswith("-") and not path.isdecimal()]
+        return "\n".join(VIRTUAL_FILES.get(posixpath.normpath(posixpath.join("/srv/shop", path)), f"{program}: {path}: No such file or directory")
+                         for path in paths)
+    return REPLIES.get({"printenv": "env"}.get(program, program))
+
+
+def shell_output(text):
+    """Fixed text for the commands in the input. No command runs; the reply only keeps a client sending more of them."""
+    inner = re.search(r"\$\(([^)]{1,1000})\)|`([^`]{1,1000})`", text)
+    if inner:
+        text = inner[1] or inner[2]
+    lines, operator = [], ""
+    for part in re.split(r"(\|\||&&|[;&\n])", REDIRECT.sub("", text))[:200]:
+        if part in ("||", "&&", ";", "&", "\n"):
+            operator = part
+        elif part.strip() and operator != "||":  # What stands after || runs only on failure.
+            stages = [stage for stage in part.split("|") if stage.strip()]
+            shown = next((reply for reply in map(reply_to, stages) if reply is not None), None)
+            if shown is None:
+                shown = f"sh: 1: {stages[0].split()[0]}: not found" if operator and stages else part.strip()
+            lines.append(shown)
+    return "\n".join(lines)[:4000]
+
+
+def code(value):
+    """Recognise a template expression or an OS command in a gift message. Nothing here is executed."""
+    text = value[:LIMIT].replace("\r\n", "\n").strip()
+    template = CODE_TEMPLATE.search(text)
+    language = CODE_LANG.search(text)
+    if not (template or language or COMMAND.search(text)):
+        return None
+    technique = "template_injection" if template else "command_injection"
+    call = CALL.search(text)
+    if language:
+        result = shell_output(call[1]) if call else ""
+    elif template:
+        expression = next(group for group in template.groups() if group)
+        found = ARITHMETIC.fullmatch(expression)
+        if not found:
+            # An unknown name renders as nothing, as in a real template.
+            return Attempt(technique, vulnerable_reply=(200, pages.gift_page(text, escape(CODE_TEMPLATE.sub("", text)))))
+        left, right = int(found[1]), int(found[3])
+        value = {"*": left * right, "+": left + right, "-": left - right}[found[2]]
+        return Attempt(technique, True, pages.gift_page(text, escape(CODE_TEMPLATE.sub(str(value), text, count=1))))
+    else:
+        result = shell_output(text)
+    return Attempt(technique, True, pages.gift_page(text, f"<pre>{escape(result)}</pre>"))

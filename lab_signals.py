@@ -28,6 +28,11 @@ INPUT_PATTERNS = {name: re.compile(pattern, re.I | re.S) for name, pattern in {
     "operator": r"\[?\$(?:ne|gt|gte|lt|regex|where|in)\b",
     "header_injection": r"[\r\n]\s{0,5}(?:set-cookie|location|content-[a-z]+)\s{0,5}:",
 }.items()}
+CODE_FIELDS = ("message", "text", "template", "preview", "note")  # Where the gift page takes its text from
+COMMAND_HABITS = {name: re.compile(pattern) for name, pattern in {
+    "echo": r"\b(?:echo|printf)\b", "ruler": r"-{3,}|={3,}|\*{3,}|#{3,}", "quiet": r"\d?>{1,2}\s?(?:/dev/null|&\d)",
+    "limit": r"\|\s{0,5}(?:head|tail)\b", "fallback": r"\|\|\s{0,5}(?:true|echo|:)",
+}.items()}
 INPUT_CLASSES = frozenset({*INPUT_PATTERNS, "amount", "training"})
 QUANTITY_FIELDS = frozenset({"qty", "quantity", "count"})
 PRICE_FIELDS = frozenset({"price", "unit_price", "total", "amount", "cost", "discount"})
@@ -75,7 +80,7 @@ TECHNIQUES = frozenset({
     "sql_tautology", "sql_boolean", "sql_union", "sql_columns", "sql_time", "sql_syntax", "sql_other",
     "unlisted_account", "credential_guess", "active_markup", "foreign_object", "extra_field", "executable_name",
     "path_in_name", "script_content", "internal_fetch", "external_fetch", "local_scheme", "path_escape",
-    "role_claim", "detail_request", "decoy_credential",
+    "role_claim", "detail_request", "decoy_credential", "template_injection", "command_injection",
 })
 
 
@@ -277,3 +282,10 @@ def clean_clues(raw):
     if raw.get("body") is not None:
         result["body"] = clean_body(raw["body"])
     return result
+
+
+def command_habits(text):
+    """Count the commands in one input and name the habits that AI tools show when they write commands."""
+    commands = sum(bool(part.strip()) for part in re.split(r"\|\||&&|[;\n]", text))
+    found = [name for name, pattern in COMMAND_HABITS.items() if pattern.search(text)]
+    return {"commands": commands, "habits": found + ["chain"] * (commands >= 3)}

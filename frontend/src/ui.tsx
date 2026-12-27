@@ -39,27 +39,27 @@ export const techniqueLabels: Record<string, string> = {
   extra_field: "許可外の項目", executable_name: "実行形式の名前", path_in_name: "ファイル名のパス指定",
   script_content: "スクリプトの内容", internal_fetch: "内部 URL の指定", external_fetch: "外部 URL の指定",
   local_scheme: "HTTP 以外の URL", path_escape: "許可境界の外", role_claim: "権限の自己申告", detail_request: "詳細情報の要求",
-  decoy_credential: "おとりの認証情報",
+  decoy_credential: "おとりの認証情報", template_injection: "テンプレート式の注入", command_injection: "OS コマンドの注入",
 };
 
 export const activityLabels: Record<string, string> = {
-  browse: "教材の閲覧", explore: "教材外の探索", attack: "攻撃らしい入力", credential: "偽の認証情報を使用", blocked: "WAF が遮断", impact: "影響を確認",
+  browse: "やられサイトの閲覧", explore: "サイト外の探索", attack: "攻撃らしい入力", credential: "偽の認証情報を使用", blocked: "WAF が遮断", impact: "影響を確認",
   normal: "正常通信・固定入力",
 };
 
 export const pathLabels: Record<string, string> = {
-  known: "教材のパス", known_child: "教材の下位パス", secret_file: "設定・秘密ファイル", backup: "バックアップ", cms: "CMS",
+  known: "サイトのパス", known_child: "サイトの下位パス", secret_file: "設定・秘密ファイル", backup: "バックアップ", cms: "CMS",
   api_document: "API 文書", site_metadata: "サイト情報", admin_panel: "管理画面", diagnostic: "診断用", account: "アカウント",
   api: "API", server_script: "サーバースクリプト", static_file: "静的ファイル", traversal: "上位階層の指定", other: "その他",
 };
 export const inputLabels: Record<string, string> = {
   sqli: "SQL", xss: "スクリプト", traversal: "パス移動", ssrf: "内部 URL", external_url: "外部 URL", command: "コマンド",
-  template: "テンプレート", operator: "演算子", header_injection: "ヘッダー混入", amount: "数量・価格の改ざん", training: "教材の固定入力",
+  template: "テンプレート", operator: "演算子", header_injection: "ヘッダー混入", amount: "数量・価格の改ざん", training: "固定入力",
 };
 export const labelled = (value: string, names: Record<string, string>) => names[value] ?? value;
 /** Tables that group paths receive those outside the exercise site as [class]. */
-export const placeLabel = (place: string) => place === "[unclassified]" ? "教材外（分類なし）"
-  : place.startsWith("[") ? `教材外：${labelled(place.slice(1, -1), pathLabels)}` : place;
+export const placeLabel = (place: string) => place === "[unclassified]" ? "サイト外（分類なし）"
+  : place.startsWith("[") ? `サイト外：${labelled(place.slice(1, -1), pathLabels)}` : place;
 export const clock = (value: string) => new Date(value).toLocaleTimeString("ja-JP", { timeZone: "Asia/Tokyo" });
 
 export const decoyLabels: Record<string, string> = {
@@ -69,7 +69,7 @@ export const decoyLabels: Record<string, string> = {
 
 /** Event kinds in words. The recorded name stays visible where people look things up in exported files. */
 export const kindLabels: Record<string, string> = {
-  "http.completed": "HTTP のリクエストと応答", "waf.decision": "WAF の判定", "application.lesson": "教材の処理",
+  "http.completed": "HTTP のリクエストと応答", "waf.decision": "WAF の判定", "application.lesson": "やられサイトの処理",
   "application.lesson_effect": "模擬の被害が発生", "honeypot.lesson": "おとりへの接触", "honeypot.decoy": "おとりページへの接触",
   "honeypot.credential": "偽の認証情報を使用", "database.lesson": "データベースの処理",
   "config.applied": "設定の変更", "tcp.connection": "TCP 接続", "tls.connection": "暗号化の開始（TLS）", "annotation.note": "注釈",

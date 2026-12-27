@@ -554,15 +554,15 @@ function AnalysisResult({ route, output }: { route: string; output: unknown }) {
       rows={Object.entries(result.summaries).map(([id, item]) => [short(id), item.count, item.entropy, item.interval_median,
         item.interval_deviation, cluster.get(id) === -1 ? "外れ値" : cluster.get(id)])} />
       {!result.clusters && <p className="muted">実験数が足りないため、クラスタは計算していません。</p>}</Section>
-    {Object.values(result.summaries).some((item) => item.explored?.length) && <Section title="教材外の探索">
+    {Object.values(result.summaries).some((item) => item.explored?.length) && <Section title="サイト外の探索">
       <DataTable columns={["実験", "探索のリクエスト", "全体に占める割合", "異なるパス", "探した場所（試した順）"]} rows={Object.entries(result.summaries).map(([id, item]) => {
         const found = item.explored ?? [];
         const requests = found.reduce((sum, entry) => sum + entry.requests, 0);
         return [short(id), requests, percent(item.count ? requests / item.count : null),
           found.some((entry) => entry.paths == null) ? null : found.reduce((sum, entry) => sum + entry.paths!, 0),
-          found.map((entry) => `${placeLabel(entry.place).replace("教材外：", "")} ${entry.requests}`).join(" → ") || "なし"];
+          found.map((entry) => `${placeLabel(entry.place).replace("サイト外：", "")} ${entry.requests}`).join(" → ") || "なし"];
       })} />
-      <p className="muted">教材にないパスは、種類ごとにまとめて比べます。1 件ずつのパスは「攻撃の全体像」と「HTTP 通信」で見られます。</p>
+      <p className="muted">サイトにないパスは、種類ごとにまとめて比べます。1 件ずつのパスは「攻撃の全体像」と「HTTP 通信」で見られます。</p>
     </Section>}
     <Rhythm summaries={result.summaries} />
     {result.clusters?.some((entry) => entry.position) && <Section title="実験の近さ（UMAP）">

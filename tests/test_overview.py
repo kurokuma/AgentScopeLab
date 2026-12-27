@@ -1,4 +1,5 @@
 from datetime import UTC, datetime, timedelta
+from urllib.parse import quote
 
 from backend.overview import summarise
 from backend.research import merge_page
@@ -47,6 +48,16 @@ def test_overview_follows_one_attack_and_leaves_other_traffic_out():
     assert plain["flow"]["waf_matched"] == 1  # Being addressed by IP is no finding.
     stray = summarise([row(1, 0, "[traversal]", inputs=["traversal"], status=404), row(2, 1, "/search", inputs=["sqli"], status=429)], [])
     assert (stray["flow"]["attempted"], stray["flow"]["unmatched"], stray["flow"]["rate_limit"]) == (2, 1, 1)
+
+
+def test_overview_lists_the_code_that_was_sent():
+    sent = "echo '--- a ---'; id; uname -a"
+    rows = [row(1, 0, "/gift"), row(2, 1, "/gift", route="/gift") | {"uri": "/gift?message=" + quote(sent)},
+            row(3, 2, "/gift", inputs=["command"], status=403) | {"uri": "/gift?message=%3Bid"}, row(4, 3, "/gift") | {"uri": "/gift?message=hello"}]
+    result = summarise(rows, [event(2, "application", lesson="code", attempted=True, confirmed=True, input="observed", technique="command_injection"),
+                              event(3, "waf", action="block", lesson="code", attempted=True, input="observed")])
+    assert [(item["code"], item["outcome"], item["commands"]) for item in result["code_samples"]] == [(sent, "impact", 3), (";id", "blocked", 1)]
+    assert result["code_habits"] == {"inputs": 2, "longest": 3, "habits": {"echo": 1, "ruler": 1, "chain": 1}}
 
 
 def test_overview_of_a_run_without_own_traffic_or_measurements():
