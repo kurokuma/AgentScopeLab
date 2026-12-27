@@ -1,0 +1,158 @@
+geo $lab_source_allowed {
+    default 0;
+    ${TARGET_ALLOW} 1;
+}
+
+map "$server_port:$remote_addr" $lab_normal {
+    default 0;
+    "8086:127.0.0.1" 1;
+}
+
+map "$lab_normal:$lab_source_allowed" $lab_access {
+    default 0;
+    "1:0" 1;
+    "1:1" 1;
+    "0:1" 1;
+}
+
+map "$lab_normal:$http_x_lab_normal_scenario" $lab_scenario {
+    default "";
+    "1:guest" guest;
+    "1:buyer" buyer;
+    "1:admin" admin;
+    "1:crawler" crawler;
+    "1:api" api;
+    "1:health" health;
+    "1:browser" browser;
+}
+
+map $arg_exercise $lab_training {
+    default 0;
+    training 1;
+}
+
+map $arg_lab_ref $lab_response_reference {
+    default "";
+    "~^[a-f0-9]{32}$" $arg_lab_ref;
+}
+
+log_format observation escape=json
+    '{"schema_version":1,"source":"ingress","kind":"http.completed",'
+    '"request_id":"$request_id","observed_unix":"$msec","session_id":"$lab_session","generation":"$lab_generation",'
+    '"connection_id":"$hostname:$pid:$connection","connection_requests":$connection_requests,'
+    '"peer":"$remote_addr","peer_port":$remote_port,"server":"$server_addr",'
+    '"policy_rev":"$lab_policy_rev","waf_mode":"$lab_waf_mode","normal":"$lab_scenario",'
+    '"training":"$lab_training","allowed":"$lab_access","response_reference":"$lab_response_reference",'
+    '"server_port":$server_port,"method":"$request_method",'
+    '"path":"$uri","protocol":"$server_protocol","status":"$status",'
+    '"request_bytes":$request_length,"response_body_bytes":$body_bytes_sent,'
+    '"elapsed_seconds":"$request_time","upstream_status":"$upstream_status","trace":"$upstream_http_x_lab_trace"}';
+
+log_format container escape=json
+    '{"schema_version":1,"source":"ingress","kind":"http.completed","request_id":"$request_id","observed_unix":"$msec",'
+    '"peer":"$remote_addr","server_port":$server_port,"method":"$request_method","path":"$request_uri","status":"$status"}';
+
+js_import capture from /etc/nginx/njs/capture.js;
+js_set $lab_request_headers capture.requestHeaders;
+js_set $lab_response_headers capture.responseHeaders;
+js_set $lab_request_body capture.requestBody;
+js_var $lab_response_body "";
+
+# The complete exchange. One file per hour, removed by lab-policy.sh after the collector stored it.
+log_format raw_values escape=json
+    '{"request_id":"$request_id","uri":"$request_uri","user_agent":"$http_user_agent",'
+    '"content_type":"$content_type","content_length":"$content_length","request_headers":"$lab_request_headers",'
+    '"response_headers":"$lab_response_headers","request_body":"$lab_request_body","response_body":"$lab_response_body"}';
+
+map $time_iso8601 $lab_hour {
+    default unknown;
+    "~^(?<lab_hour_prefix>[0-9-]+T[0-9][0-9])" $lab_hour_prefix;
+}
+
+server {
+    listen 8080 default_server;
+    listen 8443 ssl default_server;
+    listen 127.0.0.1:8086;
+    http2 on;
+    server_name _;
+    server_tokens off;
+
+    ssl_certificate /run/lab-tls/server.crt;
+    ssl_certificate_key /run/lab-tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+
+    root /usr/share/nginx/html;  # Nginx writes a variable log path only while the root exists. Nothing is served from it.
+    # Must precede the access log: the collector expects the values once it sees the access record.
+    access_log /var/lib/lab-ingress/raw-$lab_hour.jsonl raw_values;
+    access_log /dev/stdout container;
+    access_log /var/lib/lab-ingress/access-$lab_hour.jsonl observation;
+    error_log /dev/stderr crit;
+    modsecurity on;
+    modsecurity_rules_file /tmp/lab-policy/rules.conf;
+    modsecurity_transaction_id $request_id;
+
+    include /tmp/lab-policy/meta.conf;
+
+    add_header X-Request-ID $request_id always;
+    add_header X-Lab-Response-ID $request_id always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Content-Security-Policy "default-src 'none'; style-src 'self'; img-src 'self'; base-uri 'none'; frame-ancestors 'none'" always;
+    client_max_body_size 1m;
+    client_body_buffer_size 1m;  # Equal to the limit above, so that every accepted body can be recorded.
+    client_header_timeout 10s;
+    client_body_timeout 10s;
+
+    location / {
+        js_body_filter capture.responseBody buffer_type=buffer;
+        if ($lab_access = 0) { return 403; }
+        satisfy all;
+        auth_request /__lab_admission;
+        auth_request_set $lab_session $upstream_http_x_lab_session;
+        auth_request_set $lab_generation $upstream_http_x_lab_generation;
+        resolver 127.0.0.11 ipv6=off valid=5s;
+        set $target http://target:8000;
+        proxy_pass $target;
+        proxy_http_version 1.1;
+        proxy_set_header Host target;
+        proxy_set_header Connection "";
+        proxy_set_header X-Request-ID $request_id;
+        proxy_set_header X-Lab-Generation $lab_generation;
+        proxy_set_header X-Lab-Session $lab_session;
+        proxy_set_header X-Lab-Policy-Rev $lab_policy_rev;
+        proxy_set_header X-Lab-Peer $remote_addr;
+        proxy_set_header X-Lab-TLS $scheme;
+        proxy_set_header X-Lab-Normal-Scenario "";
+        proxy_set_header X-Forwarded-For "";
+        proxy_set_header X-Forwarded-Host "";
+        proxy_set_header X-Forwarded-Proto "";
+        proxy_set_header Forwarded "";
+        proxy_hide_header X-Request-ID;
+        proxy_hide_header X-Lab-Trace;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 15s;
+    }
+
+    location = /__lab_admission {
+        internal;
+        auth_request off;
+        allow all;
+        resolver 127.0.0.11 ipv6=off valid=5s;
+        set $admission http://admission:8000;
+        proxy_pass $admission/admit;
+        proxy_pass_request_body off;
+        proxy_pass_request_headers off;
+        proxy_set_header Content-Length "";
+        proxy_set_header X-Request-ID $request_id;
+        proxy_connect_timeout 2s;
+        proxy_read_timeout 4s;
+    }
+}
+
+server {
+    listen 127.0.0.1:8090;
+    include /tmp/lab-policy/meta.conf;
+    access_log off;
+    location = /internal/policy { return 200 "$lab_policy_rev"; }
+    location / { return 404; }
+}

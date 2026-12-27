@@ -1,0 +1,31 @@
+# Passwords, keys and settings of this computer
+.env
+.env.*
+!.env.example
+.local/
+*.key
+*.pem
+
+# Recorded traffic and exports
+*.pcap
+*.pcapng
+*.dump
+
+# Made by tools
+.venv/
+.test-run/
+.pytest_cache/
+__pycache__/
+*.py[cod]
+node_modules/
+dist/
+*.tsbuildinfo
+*.log
+
+# Editors, assistants and operating systems
+.claude/settings.local.json
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+desktop.ini

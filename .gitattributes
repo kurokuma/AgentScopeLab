@@ -1,0 +1,3 @@
+# LF everywhere, also where Git is set to convert to CRLF, so that images are built from the same bytes on every computer.
+* text=auto eol=lf
+*.cmd text eol=crlf

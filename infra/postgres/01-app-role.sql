@@ -1,0 +1,6 @@
+\set ON_ERROR_STOP on
+\getenv app_password LAB_DB_PASSWORD
+\getenv ingress_password LAB_INGRESS_PASSWORD
+CREATE ROLE agentscope LOGIN PASSWORD :'app_password' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+CREATE ROLE lab_ingress LOGIN PASSWORD :'ingress_password' NOSUPERUSER NOCREATEDB NOCREATEROLE;
+ALTER DATABASE agentscope OWNER TO agentscope;

@@ -1,0 +1,9 @@
+# Linux host only. The explicit per-session interface and server IPv4 are required.
+services:
+  capture:
+    network_mode: host
+    environment:
+      LAB_CAPTURE_MODE: linux_host
+  api:
+    environment:
+      LAB_CAPTURE_MODE: linux_host

@@ -1,0 +1,16 @@
+# Explicit opt-in for the local host model at port 11434.
+services:
+  api:
+    environment:
+      LAB_LLM_ENABLED: "1"
+      LAB_LLM_HOST: host.docker.internal
+      LAB_LLM_MODEL: ${LAB_LLM_MODEL:-qwen3:4b}
+    extra_hosts:
+      - host.docker.internal:host-gateway
+    networks:
+      - admin
+      - database
+      - local_model
+networks:
+  local_model:
+    enable_ipv6: false

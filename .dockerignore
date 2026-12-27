@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+.local
+.test-run
+**/__pycache__
+**/node_modules
+**/dist
+.venv

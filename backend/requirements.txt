@@ -1,0 +1,12 @@
+fastapi==0.168.4
+python-multipart==0.0.34
+psycopg[binary]==3.2.13
+pyarrow==25.0.0
+duckdb==1.5.5
+pytz==2026.6
+reportlab==4.4.9
+pillow==12.2.0
+scikit-learn==1.8.0
+umap-learn==0.5.11
+redis==7.4.0
+uvicorn[standard]==0.58.0

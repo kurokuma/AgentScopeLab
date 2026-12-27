@@ -1,0 +1,22 @@
+services:
+  lab-prometheus:
+    image: prom/prometheus:v3.5.0
+    profiles: [monitoring]
+    expose: ["9090"]
+    volumes:
+      - ./infra/monitoring/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    networks: [admin]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+  lab-grafana:
+    image: grafana/grafana:12.1.0
+    profiles: [monitoring]
+    environment:
+      GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD for this profile}
+      GF_USERS_ALLOW_SIGN_UP: "false"
+    ports: ["127.0.0.1:3301:3000"]
+    volumes:
+      - ./infra/monitoring/grafana.yml:/etc/grafana/provisioning/datasources/agentscope.yml:ro
+    networks: [admin_edge, admin]
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]

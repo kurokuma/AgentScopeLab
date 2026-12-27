@@ -1,0 +1,66 @@
+map $http_upgrade $connection_upgrade {
+    default upgrade;
+    '' close;
+}
+
+limit_req_zone $binary_remote_addr zone=login_limit:1m rate=5r/m;
+
+server {
+    listen 3443 ssl default_server;
+    server_name _;
+    server_tokens off;
+    allow ${ADMIN_ALLOW};
+    deny all;
+
+    ssl_certificate /run/lab-tls/server.crt;
+    ssl_certificate_key /run/lab-tls/server.key;
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_session_tickets off;
+
+    access_log off;
+    root /usr/share/nginx/html;
+    index index.html;
+    add_header Cache-Control "no-store" always;
+    add_header X-Content-Type-Options nosniff always;
+    add_header Referrer-Policy no-referrer always;
+    add_header Content-Security-Policy "default-src 'self'; base-uri 'none'; frame-ancestors 'none'; form-action 'self'; object-src 'none'" always;
+    client_max_body_size 32k;
+    resolver 127.0.0.11 ipv6=off valid=5s;
+    set $api http://api:8000;
+    proxy_http_version 1.1;
+    proxy_set_header Host admin;
+    proxy_set_header Connection $connection_upgrade;
+    proxy_set_header Upgrade $http_upgrade;
+    proxy_set_header X-Forwarded-For "";
+    proxy_set_header Forwarded "";
+    proxy_set_header X-Forwarded-Proto "";
+
+    location = /api/v1/auth/login {
+        limit_req zone=login_limit burst=5 nodelay;
+        limit_req_status 429;
+        proxy_pass $api;
+    }
+
+    location /api/v1/ {
+        proxy_pass $api;
+        proxy_read_timeout 70s;
+    }
+
+    location /api/v1/imports/ {
+        client_max_body_size 65m;
+        proxy_pass $api;
+        proxy_read_timeout 70s;
+    }
+
+    # File names contain a content hash. Headers are repeated because add_header does not merge with the server level.
+    location /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "private, max-age=31536000, immutable";
+        add_header X-Content-Type-Options nosniff always;
+        add_header Referrer-Policy no-referrer always;
+    }
+
+    location / {
+        try_files $uri $uri/ /index.html;
+    }
+}

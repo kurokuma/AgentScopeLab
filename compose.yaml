@@ -1,0 +1,286 @@
+name: agentscope-lab
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: 10m, max-file: "3"}
+
+x-app: &app
+  logging: *logging
+  init: true
+  restart: unless-stopped
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+
+services:
+  ingress:
+    <<: *app
+    build:
+      context: .
+      dockerfile: infra/ingress/Dockerfile
+      args:
+        CRS_IMAGE: ${CRS_IMAGE:-owasp/modsecurity-crs@sha256:1975f5078f8758c757e9bd5ec246a53f1583eb6199bc9f8da4003a354239abdc}
+    environment:
+      TARGET_ALLOW: ${TARGET_ALLOW:-127.0.0.1/32}
+      MODSEC_RULE_ENGINE: DetectionOnly
+      MODSEC_AUDIT_ENGINE: RelevantOnly
+      MODSEC_AUDIT_LOG: /var/lib/lab-ingress/waf.jsonl
+      MODSEC_AUDIT_LOG_PARTS: AHZ
+      MODSEC_AUDIT_LOG_FORMAT: JSON
+      NGINX_WORKER_PROCESSES: 2
+      INGRESS_LOG_HOURS: ${INGRESS_LOG_HOURS:-24}
+    ports:
+      - "${TARGET_BIND:-0.0.0.0}:8080:8080"
+      - "${TARGET_BIND:-0.0.0.0}:8443:8443"
+    volumes:
+      - ./infra/ingress/default.conf.template:/etc/nginx/templates/conf.d/default.conf.template:ro
+      - ${TLS_DIR:-./.local/tls}:/run/lab-tls:ro
+      - ingress_spool:/var/lib/lab-ingress
+      - policy_data:/var/lib/lab-defense
+    group_add: ["10001"]
+    networks: [target_edge, target, admission]
+    depends_on:
+      target:
+        condition: service_healthy
+      admission:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, nginx, -t, -q]
+      interval: 10s
+      timeout: 4s
+      retries: 5
+
+  target:
+    <<: *app
+    build:
+      context: .
+      dockerfile: target/Dockerfile
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - target_data:/data
+      - policy_data:/var/lib/lab-defense:ro
+    group_add: ["10001"]
+    networks: [target]
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=2)']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  console:
+    <<: *app
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    environment:
+      ADMIN_ALLOW: ${ADMIN_ALLOW:-127.0.0.1/32}
+      NGINX_ENVSUBST_FILTER: '^ADMIN_ALLOW$'
+    ports:
+      - "${ADMIN_BIND:-0.0.0.0}:3000:3443"
+    volumes:
+      - ${TLS_DIR:-./.local/tls}:/run/lab-tls:ro
+    networks: [admin_edge, admin]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  api:
+    <<: *app
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    environment:
+      LAB_ORIGIN: ${LAB_ORIGIN:?Set LAB_ORIGIN to the HTTPS management origin}
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: agentscope
+      POSTGRES_USER: agentscope
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      LAB_ACCOUNTS_FILE: /run/lab-accounts.json
+      REDIS_URL: redis://redis:6379/0
+      LAB_CAPTURE_ALLOW: ${TARGET_ALLOW:-127.0.0.1/32}
+      LAB_CAPTURE_MODE: ingress_namespace
+      INGRESS_LOG_HOURS: ${INGRESS_LOG_HOURS:-24}
+      NUMBA_CACHE_DIR: /tmp/lab-numba
+      NUMBA_NUM_THREADS: "1"
+    volumes:
+      - ${ACCOUNTS_FILE:-./.local/accounts.json}:/run/lab-accounts.json:ro
+      - ingress_spool:/var/lib/lab-ingress:ro
+      - capture_control:/var/lib/lab-capture-control
+      - packet_data:/var/lib/lab-capture:ro
+      - packet_index:/var/lib/lab-packet-index:ro
+      - policy_data:/var/lib/lab-defense
+      - external_packets:/var/lib/lab-packet-imports
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [admin, database]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/readyz", timeout=2)']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    <<: *app
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: [python, -m, backend.worker]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: agentscope
+      POSTGRES_USER: agentscope
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+    volumes:
+      - packet_index:/var/lib/lab-packet-index:ro
+    read_only: true
+    tmpfs: [/tmp]
+    mem_limit: 2g
+    cpus: 2
+    networks: [database]
+    depends_on:
+      api:
+        condition: service_healthy
+
+  redis:
+    <<: *app
+    image: redis:7-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    entrypoint: [redis-server]
+    user: "999:1000"
+    command: [--appendonly, "yes", --dir, /data, --maxmemory, 128mb, --maxmemory-policy, noeviction]
+    volumes:
+      - stream_data:/data
+    networks: [admin]
+
+  capture:
+    <<: *app
+    build:
+      context: .
+      dockerfile: capture/Dockerfile
+    image: ${CAPTURE_IMAGE:-agentscope-packet-tools:local}
+    command: [python, -m, capture.recorder]
+    user: "0:10001"
+    cap_add: [NET_RAW]
+    environment:
+      LAB_CAPTURE_ALLOW: ${TARGET_ALLOW:-127.0.0.1/32}
+      LAB_CAPTURE_MODE: ingress_namespace
+    network_mode: service:ingress
+    read_only: true
+    tmpfs: [/tmp]
+    volumes:
+      - capture_control:/var/lib/lab-capture-control:ro
+      - packet_data:/var/lib/lab-capture
+    depends_on:
+      ingress:
+        condition: service_healthy
+        restart: true
+
+  packet-index:
+    <<: *app
+    image: ${CAPTURE_IMAGE:-agentscope-packet-tools:local}
+    pull_policy: never
+    network_mode: none
+    read_only: true
+    mem_limit: 768m
+    pids_limit: 32
+    volumes:
+      - packet_data:/var/lib/lab-capture:ro
+      - packet_index:/var/lib/lab-packet-index
+      - external_packets:/var/lib/lab-packet-imports:ro
+      - type: tmpfs
+        target: /tmp
+        tmpfs:
+          size: 335544320
+          mode: 1023
+    depends_on:
+      - capture
+
+  normal-traffic:
+    <<: *app
+    build:
+      context: .
+      dockerfile: normal/Dockerfile
+    read_only: true
+    tmpfs: [/tmp]
+    network_mode: service:ingress
+    mem_limit: 768m
+    pids_limit: 180
+    volumes:
+      - policy_data:/var/lib/lab-defense:ro
+    depends_on:
+      ingress:
+        condition: service_healthy
+        restart: true
+
+  admission:
+    <<: *app
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    command: [uvicorn, backend.admission:app, --host, 0.0.0.0, --port, "8000", --no-proxy-headers, --no-access-log]
+    environment:
+      POSTGRES_HOST: postgres
+      POSTGRES_DB: agentscope
+      POSTGRES_USER: lab_ingress
+      POSTGRES_PASSWORD: ${POSTGRES_INGRESS_PASSWORD:?Set POSTGRES_INGRESS_PASSWORD}
+    read_only: true
+    tmpfs: [/tmp]
+    networks: [admission, receipt_database]
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: [CMD, python, -c, 'import urllib.request; urllib.request.urlopen("http://127.0.0.1:8000/healthz", timeout=2)']
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  postgres:
+    image: postgres:16-alpine@sha256:f2f98726820d0342055351c6e9d36e705f5bfffb3dd53ff556325114b08afb6d
+    logging: *logging
+    restart: unless-stopped
+    security_opt: [no-new-privileges:true]
+    environment:
+      POSTGRES_DB: agentscope
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: ${POSTGRES_ADMIN_PASSWORD:?Set POSTGRES_ADMIN_PASSWORD}
+      LAB_DB_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      LAB_INGRESS_PASSWORD: ${POSTGRES_INGRESS_PASSWORD:?Set POSTGRES_INGRESS_PASSWORD}
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/01-app-role.sql:/docker-entrypoint-initdb.d/01-app-role.sql:ro
+    networks: [database, receipt_database]
+    healthcheck:
+      test: [CMD, pg_isready, -U, agentscope, -d, agentscope, -h, 127.0.0.1]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+networks:
+  target_edge:
+    enable_ipv6: false
+  admin_edge:
+    enable_ipv6: false
+  target: &isolation
+    internal: true
+    enable_ipv6: false
+    driver_opts:
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
+  admin: *isolation
+  admission: *isolation
+  database: *isolation
+  receipt_database: *isolation
+
+volumes:
+  target_data:
+  postgres_data:
+  ingress_spool:
+  stream_data:
+  capture_control:
+  packet_data:
+  packet_index:
+  policy_data:
+  external_packets:
