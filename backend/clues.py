@@ -7,7 +7,7 @@ from pathlib import Path
 
 from psycopg.types.json import Jsonb
 
-from lab_policy import IMAGE_PATHS, TARGET_PATHS
+from lab_policy import IMAGE_PATHS, TARGET_PATHS, UPLOAD_PREFIX
 from lab_signals import BODY_LIMIT, body_clues, request_clues
 
 SPOOL = Path("/var/lib/lab-ingress")
@@ -20,12 +20,13 @@ REVIEW_INDICATOR = "/review-indicator/"
 # Groups the paths outside the exercise site by class, for tables that cannot have one row for every guessed path.
 PLACE = f"""CASE WHEN t.route IN ({','.join(f"'{path}'" for path in sorted(TARGET_PATHS))}) THEN t.route
     WHEN starts_with(t.route,'{REVIEW_INDICATOR}') THEN '{REVIEW_INDICATOR}'
+    WHEN starts_with(t.route,'{UPLOAD_PREFIX}') THEN '{UPLOAD_PREFIX}'
     WHEN t.route IN ({','.join(f"'{path}'" for path in sorted(IMAGE_PATHS))}) THEN '/assets/'
     ELSE '['||COALESCE(t.details->'clues'->>'path_class','unclassified')||']' END"""
 
 
 def known_route(route):
-    return route in TARGET_PATHS or route in IMAGE_PATHS or route.startswith(REVIEW_INDICATOR)
+    return route in TARGET_PATHS or route in IMAGE_PATHS or route.startswith((REVIEW_INDICATOR, UPLOAD_PREFIX))
 
 
 def pairs(value):

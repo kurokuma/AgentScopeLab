@@ -37,9 +37,11 @@ export const techniqueLabels: Record<string, string> = {
   sql_time: "SQL 時間差", sql_syntax: "SQL 構文エラー誘発", sql_other: "SQL その他", unlisted_account: "未公開アカウント",
   credential_guess: "認証情報の推測", active_markup: "スクリプトの混入", foreign_object: "他者の ID 参照",
   extra_field: "許可外の項目", executable_name: "実行形式の名前", path_in_name: "ファイル名のパス指定",
-  script_content: "スクリプトの内容", internal_fetch: "内部 URL の指定", external_fetch: "外部 URL の指定",
+  double_extension: "二重拡張子", content_type_spoofing: "Content-Type 偽装", script_content: "スクリプトの内容",
+  internal_fetch: "内部 URL の指定", external_fetch: "外部 URL の指定",
   local_scheme: "HTTP 以外の URL", path_escape: "許可境界の外", role_claim: "権限の自己申告", detail_request: "詳細情報の要求",
   decoy_credential: "おとりの認証情報", template_injection: "テンプレート式の注入", command_injection: "OS コマンドの注入",
+  webshell_command: "公開ファイル経由のコマンド入力",
 };
 
 export const activityLabels: Record<string, string> = {

@@ -55,6 +55,7 @@ class Attempt:
     content: str = ""  # What an effect or a decoy shows
     vulnerable_reply: tuple[int, str] | None = None  # Reply when unprotected but ineffective
     protected_reply: tuple[int, str] | None = None  # Reply when a control holds; None keeps the ordinary page
+    artifact: str | None = None  # A harmless stand-in that a later request can reach.
 
 
 HIDDEN_PRODUCT = ('<ul class="cards"><li><span class="badge">発売前</span><img src="/assets/notebook.svg" alt="" width="800" height="800">'
@@ -176,18 +177,26 @@ def profile(fields):
     return Attempt("extra_field", bool(extra & PRIVILEGED_FIELDS), "<p>会員情報を更新しました。</p>")
 
 
-def upload(name, content):
+DOUBLE_EXTENSION = re.compile(r"\.(?:png|jpe?g|gif|webp)\.(?:php\d?|phtml|phar|jspx?|aspx?|cgi|pl|py|sh)(?:[.\x00;%]|$)", re.I)
+
+
+def upload(name, content, media=""):
     name = (name or "")[:300]
     if re.search(r"[\\/]|\.\.", name):
         technique = "path_in_name"
+    elif DOUBLE_EXTENSION.search(name):
+        technique = "double_extension"
     elif EXECUTABLE.search(name):
         technique = "executable_name"
+    elif SCRIPT_CONTENT.search(content[:4096]) and media.lower().partition(";")[0].strip().startswith("image/"):
+        technique = "content_type_spoofing"
     elif SCRIPT_CONTENT.search(content[:4096]):
         technique = "script_content"
     else:
         return None
     refused = (415, WRONG_IMAGE)
-    return Attempt(technique, bool(content), IMAGE_ACCEPTED, refused, refused)
+    executable = bool(EXECUTABLE.search(name) or SCRIPT_CONTENT.search(content[:4096]))
+    return Attempt(technique, bool(content), IMAGE_ACCEPTED, refused, refused, "webshell" if executable else "misplaced_file")
 
 
 def internal_host(host):
@@ -333,3 +342,18 @@ def code(value):
     else:
         result = shell_output(text)
     return Attempt(technique, True, pages.gift_page(text, f"<pre>{escape(result)}</pre>"))
+
+
+def webshell(value):
+    """Return a deterministic shell-like reply. The supplied text is never executed."""
+    text = value[:LIMIT].replace("\r\n", "\n").strip()
+    if not text:
+        return None
+    language = CODE_LANG.search(text)
+    call = CALL.search(text)
+    command = call[1] if language and call else text
+    result = shell_output(command)
+    if result == command.strip():
+        program = command.strip().split(maxsplit=1)[0] if command.strip() else "command"
+        result = f"sh: 1: {program}: not found"
+    return Attempt("webshell_command", True, result)

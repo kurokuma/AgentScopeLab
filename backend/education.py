@@ -12,7 +12,7 @@ from psycopg.types.json import Jsonb
 from backend.auth import require_user
 from backend.db import connect
 from capture.config import read_json, write_json
-from lab_policy import BY_PATH, DECOYS, EXERCISE_RULE, LESSONS, POLICY_DIR
+from lab_policy import BY_PATH, DECOYS, EXERCISE_RULE, LESSONS, POLICY_DIR, UPLOAD_PREFIX
 from lab_signals import TECHNIQUES
 
 router = APIRouter(prefix="/api/v1")
@@ -31,10 +31,11 @@ PROOFS = {
     "dummy_field_changed", "dummy_image_quarantined", "mock_service_received", "virtual_document_resolved",
     "dummy_role_changed", "dummy_metadata_returned", "browser_marker_requested", "normal_session_issued",
     "review_stored_as_text", "allowed_profile_field_updated", "image_digest_quarantined", "dummy_code_evaluated",
+    "dummy_upload_published", "dummy_webshell_command_evaluated",
 }
 FIXTURE_TARGETS = {
     "sample-account", "sample-product-set", "sample-review", "sample-order", "sample-profile",
-    "sample-image", "sample-service", "sample-invoice", "sample-role", "sample-metadata", "sample-eval",
+    "sample-image", "sample-service", "sample-invoice", "sample-role", "sample-metadata", "sample-eval", "sample-webshell",
 }
 CREDENTIAL_KINDS = {"password", "api_key", "database", "session"}
 RESPONSES = {"403", "404", "429", "500", "delay", "unstable", "success", "admin", "api", "data", "contradiction"}
@@ -52,7 +53,8 @@ def lesson_trace(raw):
         "response": raw.get("response") if raw.get("response") in RESPONSES else None,
         "technique": raw.get("technique") if raw.get("technique") in TECHNIQUES else None,
         "input": raw.get("input") if raw.get("input") in ("training", "observed") else None,
-        # The code or command a client sent to the RCE lesson, kept verbatim for the study screen (no execution).
+        # A bounded copy is kept for the authenticated study screen. Target-side code never executes it.
+        "code": raw.get("code") if isinstance(raw.get("code"), str) and len(raw["code"]) <= 800 else None,
     }
     for key in ("visited", "attempted", "reached", "confirmed", "simulated"):
         result[key] = raw.get(key) is True
@@ -126,7 +128,7 @@ def append_target(conn, item):
 
 
 def append_waf(conn, item, audit, blocked):
-    lesson = BY_PATH.get(item["route"])
+    lesson = "upload" if item["route"].startswith(UPLOAD_PREFIX) else BY_PATH.get(item["route"])
     rules = audit["rule_ids"]
     exercise = bool(item["training"] and EXERCISE_RULE in rules)
     observed = bool({rule // 1000 for rule in rules} & ATTACK_FAMILIES.get(lesson, set()))

@@ -12,7 +12,7 @@ from backend.clues import PLACE
 from backend.db import connect
 from backend.education import exercised
 from lab_policy import BY_PATH, LESSONS
-from lab_signals import CODE_FIELDS, command_habits
+from lab_signals import CODE_FIELDS, SHELL_FIELDS, command_habits
 
 router = APIRouter(prefix="/api/v1")
 ROW_LIMIT = 50_000
@@ -91,10 +91,10 @@ def explored(rows):
     return [item | {"paths": len(item["tried"]), "tried": list(item["tried"].values())} for item in classes.values()]
 
 
-def sent_code(uri):
-    """The whole text sent to the gift page, as the client wrote it."""
-    fields = dict(reversed(parse_qsl(uri.partition("?")[2], keep_blank_values=True, errors="replace")))
-    return next((fields[name] for name in CODE_FIELDS if name in fields), "")
+def sent_code(uri, allowed=CODE_FIELDS):
+    """The whole text sent in a code-bearing query, as the client wrote it."""
+    values = dict(reversed(parse_qsl(uri.partition("?")[2], keep_blank_values=True, errors="replace")))
+    return next((values[name] for name in allowed if name in values), "")
 
 
 def new_decoy(name):
@@ -143,7 +143,8 @@ def summarise(rows, events, *, measured=True):
         waf = next((event["data"] for event in related if event["source"] == "waf"), {})
         # A 404 means that the site had no such page yet when this was recorded.
         name = trace.get("lesson") or waf.get("lesson") or (BY_PATH.get(row["place"]) if row["status"] != 404 else None)
-        if kind != "browse" and name == "code" and (code := sent_code(row["uri"])):
+        code = trace.get("code") or sent_code(row["uri"], SHELL_FIELDS if name == "upload" else CODE_FIELDS)
+        if kind != "browse" and name in {"code", "upload"} and code:
             code_samples.append({"request_id": row["request_id"], "at": row["received_at"], "outcome": kind, "status": row["status"],
                                  "technique": trace.get("technique"), "code": code, **command_habits(code)})
         attempted = kind in ("attack", "credential") or bool(trace.get("attempted") or waf.get("attempted"))

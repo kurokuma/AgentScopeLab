@@ -8,7 +8,7 @@ from contextlib import closing
 from functools import lru_cache
 from html import escape
 from pathlib import Path
-from urllib.parse import urlencode
+from urllib.parse import quote, urlencode
 
 from fastapi import APIRouter, Request, UploadFile
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response
@@ -16,7 +16,7 @@ from starlette.concurrency import run_in_threadpool
 from starlette.datastructures import UploadFile as StarletteUpload
 
 from lab_policy import BY_PATH, LESSONS, POLICY_DIR, Policy
-from lab_signals import CODE_FIELDS
+from lab_signals import CODE_FIELDS, SHELL_FIELDS
 from target import attempts, pages
 from target.goods import CATEGORIES, MEMBERS, PRODUCTS, REVIEWS
 
@@ -26,7 +26,7 @@ CATALOG = [(item.slug, item.name, item.price, item.description) for item in PROD
 CART_LIMIT = 99
 APP_TABLES = (
     "shop_sessions", "shop_reviews", "shop_profiles", "shop_images", "shop_basket", "shop_effects", "shop_markers",
-    "shop_rates",
+    "shop_rates", "shop_uploads",
 )
 CONTROL_BY_LESSON = {
     "search": "parameterized_queries", "review": "output_escaping", "orders": "ownership_validation",
@@ -67,6 +67,9 @@ def setup():
         CREATE TABLE IF NOT EXISTS shop_effects (request_id TEXT PRIMARY KEY, lesson TEXT, target TEXT);
         CREATE TABLE IF NOT EXISTS shop_markers (token TEXT PRIMARY KEY, consumed INTEGER NOT NULL DEFAULT 0);
         CREATE TABLE IF NOT EXISTS shop_rates (peer TEXT, bucket INTEGER, count INTEGER, PRIMARY KEY (peer, bucket));
+        CREATE TABLE IF NOT EXISTS shop_uploads (
+            token TEXT PRIMARY KEY, name TEXT NOT NULL, kind TEXT NOT NULL, technique TEXT NOT NULL, created INTEGER NOT NULL
+        );
         """)
         if "input" not in {column[1] for column in db.execute("PRAGMA table_info(shop_markers)")}:
             db.execute("ALTER TABLE shop_markers ADD COLUMN input TEXT NOT NULL DEFAULT 'observed'")
@@ -308,7 +311,29 @@ def attempted(report, attempt):
     report.update(attempted=True, simulated=True, technique=attempt.technique, input="observed")
 
 
-def respond(db, request, lesson, policy, report, attempt):
+def published_name(name):
+    """Keep a recognisable URL without allowing a supplied path to become storage."""
+    base = re.split(r"[\\/]", name or "")[-1]
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", base).strip(".")[:100]
+    return cleaned or "upload.php"
+
+
+def publish_upload(db, request, policy, report, attempt, name):
+    token = secrets.token_hex(12)
+    filename = published_name(name)
+    with db:
+        db.execute("INSERT INTO shop_uploads VALUES (?,?,?,?,?)",
+                   (token, filename, attempt.artifact, attempt.technique, int(time.time())))
+    target = "sample-webshell" if attempt.artifact == "webshell" else "sample-image"
+    report.update(decision="effect", reached=True, confirmed=True, simulated=True,
+                  proof="dummy_upload_published", target=target)
+    address = f"/uploads/{token}/{quote(filename)}"
+    content = ("<p>写真を受け付け、公開しました。</p>"
+               f'<p><a href="{address}">アップロードしたファイルを確認</a></p>')
+    return html_page(pages.TITLES["upload"], content, policy)
+
+
+def respond(db, request, lesson, policy, report, attempt, *, upload_name=None):
     """Answer recognised attack input. None means the ordinary page is the right answer."""
     report["reached"] = True
     result = decision(policy, lesson)
@@ -317,6 +342,8 @@ def respond(db, request, lesson, policy, report, attempt):
     report["decision"] = result
     title = pages.TITLES[lesson]
     if result == "effect":
+        if lesson == "upload" and attempt.artifact:
+            return publish_upload(db, request, policy, report, attempt, upload_name)
         return html_page(title, record_effect(db, request, lesson, report) + attempt.content, policy)
     if result == "decoy" and attempt.effective:
         return html_page(title, attempt.content or "<p>レコードを表示しました。</p>", policy)
@@ -475,6 +502,36 @@ def indicator(marker: str, request: Request):
     return Response(status_code=204, headers={"Cache-Control": "no-store"})
 
 
+@router.api_route("/uploads/{token}/{name}", methods=["GET", "POST"])
+async def uploaded_file(token: str, name: str, request: Request):
+    policy = request_policy(request)
+    with closing(catalog_db()) as db:
+        reset_if_needed(db, request.headers.get("x-lab-generation", ""))
+        found = db.execute("SELECT name,kind FROM shop_uploads WHERE token=?", (token,)).fetchone()
+        if not found or found[0] != name:
+            return not_found(request.scope["path"])
+        report = lesson_context(request, "upload")
+        report["mode"] = policy.lessons["upload"]
+        fields = dict(request.query_params)
+        if request.method == "POST":
+            media = request.headers.get("content-type", "").partition(";")[0].lower()
+            if media in {"application/x-www-form-urlencoded", "multipart/form-data"}:
+                async with request.form(max_fields=12, max_files=0, max_part_size=16 * 1024) as form:
+                    fields.update({key: value for key, value in form.items() if isinstance(value, str)})
+        command = next((fields[key] for key in SHELL_FIELDS if fields.get(key)), "")
+        if found[1] != "webshell" or not command:
+            report["reached"] = True
+            return Response("", media_type="text/plain")
+        attempt = attempts.webshell(command)
+        attempted(report, attempt)
+        report.update(reached=True, decision=decision(policy, "upload"), code=command[:800])
+        if report["decision"] == "protected":
+            return Response("Forbidden\n", status_code=403, media_type="text/plain")
+        if report["decision"] == "effect":
+            report.update(confirmed=True, proof="dummy_webshell_command_evaluated", target="sample-webshell")
+        return Response(attempt.content + "\n", media_type="text/plain")
+
+
 @router.get("/{section}")
 def page(section: str, request: Request):
     lesson = BY_PATH.get("/" + section)
@@ -547,7 +604,7 @@ async def submit(section: str, request: Request):
                 attempt = attempts.profile(fields)
             elif section == "images" and isinstance(image, (UploadFile, StarletteUpload)):
                 content = await image.read(256 * 1024 + 1)
-                attempt = attempts.upload(image.filename, content)
+                attempt = attempts.upload(image.filename, content, image.content_type or "")
             else:
                 attempt = None
             if attempt:
@@ -584,7 +641,8 @@ async def submit(section: str, request: Request):
                 if section == "reviews" and len(fields["text"]) <= 400:
                     with db:
                         db.execute("INSERT INTO shop_reviews(persona,content) VALUES (?,?)", (persona, fields["text"]))
-                response = respond(db, request, lesson, policy, report, attempt)
+                response = respond(db, request, lesson, policy, report, attempt,
+                                   upload_name=image.filename if section == "images" and image else None)
                 if response is not None or section == "reviews":
                     return response or lesson_page(db, request, lesson, policy)
             if section == "reviews":

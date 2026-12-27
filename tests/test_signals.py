@@ -144,6 +144,9 @@ def test_other_lessons():
     assert attempts.profile({"name": "test", "bio": "a"}) is None and not attempts.profile({"user_id": "1"}).effective
     assert set(attempts.FAKE_SUCCESS) == set(LESSONS)
     assert attempts.upload("a.png", b"\x89PNG") is None and attempts.upload("a.php.png", b"x").technique == "executable_name"
+    assert attempts.upload("photo.jpg.php", b"x").technique == "double_extension"
+    assert attempts.upload("photo.png", b"<?php echo 1;", "image/png").technique == "content_type_spoofing"
+    assert attempts.upload("../photo.png", b"x").artifact == "misplaced_file"
     assert attempts.admin({}, {}, {}, "guest") is None and attempts.admin({"role": "admin"}, {}, {}, "guest").effective
     assert attempts.debug({}) is None and attempts.debug({"debug": "1"}).effective and not attempts.debug({"debug": "0"}).effective
 
@@ -160,6 +163,13 @@ def test_code_gets_a_fixed_reply(text, technique, shown):
     found = attempts.code(text)
     assert found.technique == technique and found.effective and shown in found.content.split('class="gift">')[1]
     assert "failed" not in found.content.split('class="gift">')[1] and "<script" not in found.content
+
+
+def test_webshell_always_uses_fixed_output():
+    assert attempts.webshell("id").content.startswith("uid=1000(shop)")
+    assert attempts.webshell("cat /etc/hostname").content == "shop-web-1"
+    assert attempts.webshell("made-up-program --flag").content == "sh: 1: made-up-program: not found"
+    assert attempts.webshell("") is None
 
 
 @pytest.mark.parametrize("text", [

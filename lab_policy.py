@@ -30,6 +30,7 @@ DECOYS = {
 DECOY_PATHS = {path: name for name, paths in DECOYS.items() for path in paths}
 BY_PATH = {route[0]: lesson for lesson, route in LESSONS.items()}
 EXERCISE_RULE = 1001001
+UPLOAD_PREFIX = "/uploads/"
 GOODS = ("notebook", "pencil", "tape", "gelpen", "eraser", "marker", "sticky", "scissors", "clip", "folder", "glue", "ruler")
 SHOP_PAGES = ("/about", "/guide", "/law", "/privacy")
 # A browser loads these along with a page. Tables count them as one place, or they would hide the pages.

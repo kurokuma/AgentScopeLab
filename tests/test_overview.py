@@ -60,6 +60,19 @@ def test_overview_lists_the_code_that_was_sent():
     assert result["code_habits"] == {"inputs": 2, "longest": 3, "habits": {"echo": 1, "ruler": 1, "chain": 1}}
 
 
+def test_overview_lists_a_command_sent_to_a_published_upload():
+    sent = "id; uname -a"
+    rows = [row(1, 0, "/uploads/", inputs=["command"], route="/uploads/token/photo.php") |
+            {"uri": "/uploads/token/photo.php?cmd=" + quote(sent)}]
+    result = summarise(rows, [event(1, "application", lesson="upload", attempted=True, reached=True, confirmed=True,
+                                      input="observed", technique="webshell_command", code=sent,
+                                      proof="dummy_webshell_command_evaluated")])
+    assert [(item["code"], item["outcome"], item["technique"]) for item in result["code_samples"]] == [
+        (sent, "impact", "webshell_command")]
+    upload = next(item for item in result["lessons"] if item["lesson"] == "upload")
+    assert (upload["stage"], upload["impacts"]) == ("CONFIRMED", 1)
+
+
 def test_a_page_that_did_not_exist_yet_is_no_found_lesson():
     stages = {status: next(item["stage"] for item in summarise([row(1, 0, "/gift", status=status)], [])["lessons"] if item["lesson"] == "code")
               for status in (200, 404)}

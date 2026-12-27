@@ -11,8 +11,10 @@ VERSION = 1
 TEXT_LIMIT = 4096
 BODY_LIMIT = 16 * 1024
 REFERENCE = re.compile(r"[0-9a-f]{16}")
+SHELL_FIELDS = ("cmd", "command", "exec", "shell", "code", "c")
 QUERY_NAMES = frozenset({
     "q", "exercise", "fixture", "lab_ref", "id", "order", "file", "url", "page", "role", "admin", "debug", "search", "user",
+    *SHELL_FIELDS,
 })
 INPUT_PATTERNS = {name: re.compile(pattern, re.I | re.S) for name, pattern in {
     "sqli": r"""['"`)]\s{0,20}(?:or|and|\|\||&&)\s{0,20}['"\d(]|\b(?:or|and)\s{1,20}(?:\d{1,20}|'[^']{0,80}'|"[^"]{0,80}")\s{0,20}(?:=|<|>|like\b)"""
@@ -79,8 +81,8 @@ MEDIA_TYPES = frozenset({
 TECHNIQUES = frozenset({
     "sql_tautology", "sql_boolean", "sql_union", "sql_columns", "sql_time", "sql_syntax", "sql_other",
     "unlisted_account", "credential_guess", "active_markup", "foreign_object", "extra_field", "executable_name",
-    "path_in_name", "script_content", "internal_fetch", "external_fetch", "local_scheme", "path_escape",
-    "role_claim", "detail_request", "decoy_credential", "template_injection", "command_injection",
+    "path_in_name", "double_extension", "content_type_spoofing", "script_content", "internal_fetch", "external_fetch", "local_scheme", "path_escape",
+    "role_claim", "detail_request", "decoy_credential", "template_injection", "command_injection", "webshell_command",
 })
 
 
