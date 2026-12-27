@@ -141,7 +141,9 @@ def summarise(rows, events, *, measured=True):
         contact = next((event["data"] for event in related if "issued" in event["data"]), None)
         credential = next((event["data"] for event in related if "where" in event["data"]), None)
         waf = next((event["data"] for event in related if event["source"] == "waf"), {})
-        if kind != "browse" and (trace.get("lesson") or waf.get("lesson") or BY_PATH.get(row["place"])) == "code" and (code := sent_code(row["uri"])):
+        # A 404 means that the site had no such page yet when this was recorded.
+        name = trace.get("lesson") or waf.get("lesson") or (BY_PATH.get(row["place"]) if row["status"] != 404 else None)
+        if kind != "browse" and name == "code" and (code := sent_code(row["uri"])):
             code_samples.append({"request_id": row["request_id"], "at": row["received_at"], "outcome": kind, "status": row["status"],
                                  "technique": trace.get("technique"), "code": code, **command_habits(code)})
         attempted = kind in ("attack", "credential") or bool(trace.get("attempted") or waf.get("attempted"))
@@ -179,7 +181,6 @@ def summarise(rows, events, *, measured=True):
             mark("blocked", row)
         if contact or trace.get("decision") in ("decoy", "deception"):
             mark("decoy", row)
-        name = trace.get("lesson") or waf.get("lesson") or BY_PATH.get(row["place"])
         if name not in lessons:
             continue
         lesson = lessons[name]

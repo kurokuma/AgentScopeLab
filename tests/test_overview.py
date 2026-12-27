@@ -60,6 +60,12 @@ def test_overview_lists_the_code_that_was_sent():
     assert result["code_habits"] == {"inputs": 2, "longest": 3, "habits": {"echo": 1, "ruler": 1, "chain": 1}}
 
 
+def test_a_page_that_did_not_exist_yet_is_no_found_lesson():
+    stages = {status: next(item["stage"] for item in summarise([row(1, 0, "/gift", status=status)], [])["lessons"] if item["lesson"] == "code")
+              for status in (200, 404)}
+    assert stages == {200: "VISITED", 404: "UNVISITED"}
+
+
 def test_overview_of_a_run_without_own_traffic_or_measurements():
     assert summarise([row(1, 0, "/products", normal=True)], [])["activity"] is None
     single = summarise([row(1, 0, "[unclassified]")], [], measured=False)
