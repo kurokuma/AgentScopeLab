@@ -279,10 +279,10 @@ export function Stage({ shots, position, playing, lane, wall }: {
     <div className="stage-status">
       {lane && <strong>実験 {lane}</strong>}
       <span className="rate"><strong>{recent}</strong> 件/秒</span>
-      <span className={`stage-latest kind-${latest?.kind ?? "browse"}`}>{latest ? <><i aria-hidden="true" />{latest.request}</> : "まだ要求は届いていません"}</span>
+      <span className={`stage-latest kind-${latest?.kind ?? "browse"}`}>{latest ? <><i aria-hidden="true" />{latest.request}</> : "まだリクエストは届いていません"}</span>
     </div>
     <div className="stage-view">
-      <canvas ref={canvas} role="img" aria-label={`攻撃元から標的へ届いた要求 ${count.toLocaleString()} 件の動き`} />
+      <canvas ref={canvas} role="img" aria-label={`攻撃元から標的へ届いたリクエスト ${count.toLocaleString()} 件の動き`} />
       {banner && <div key={banner.id} className={`stage-banner kind-${banner.kind}`} aria-hidden="true">
         <strong>{banner.title}</strong><span>{[banner.move.text, banner.move.request].filter(Boolean).join("　")}</span></div>}
     </div>

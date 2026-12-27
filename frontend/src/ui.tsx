@@ -69,7 +69,7 @@ export const decoyLabels: Record<string, string> = {
 
 /** Event kinds in words. The recorded name stays visible where people look things up in exported files. */
 export const kindLabels: Record<string, string> = {
-  "http.completed": "HTTP の要求と応答", "waf.decision": "WAF の判定", "application.lesson": "教材の処理",
+  "http.completed": "HTTP のリクエストと応答", "waf.decision": "WAF の判定", "application.lesson": "教材の処理",
   "application.lesson_effect": "模擬の被害が発生", "honeypot.lesson": "おとりへの接触", "honeypot.decoy": "おとりページへの接触",
   "honeypot.credential": "偽の認証情報を使用", "database.lesson": "データベースの処理",
   "config.applied": "設定の変更", "tcp.connection": "TCP 接続", "tls.connection": "暗号化の開始（TLS）", "annotation.note": "注釈",

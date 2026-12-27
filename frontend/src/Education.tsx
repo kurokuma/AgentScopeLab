@@ -276,7 +276,7 @@ export function Education({ user }: { user: Identity }) {
           </dl>
           {!matrix.measured && <p className="notice">取り込んだ記録には WAF と教材の内部イベントが含まれないため、教材別の結果は測定できません。</p>}
           {matrix.measured && <div className="table-wrap"><table>
-            <thead><tr><th>教材</th><th>到達段階</th><th>訪問 / 試行 / 内部 / 影響</th><th>遮断</th><th>影響（回 / 対象）</th><th>固定入力</th><th>取引</th></tr></thead>
+            <thead><tr><th>教材</th><th>到達段階</th><th>訪問 / 試行 / 内部 / 影響</th><th>遮断</th><th>影響（回 / 対象）</th><th>固定入力</th><th>リクエスト</th></tr></thead>
             <tbody>{matrix.lessons.map((item) => <tr key={item.lesson}>
               <td>{item.label} · {item.topic}</td><td><Chip tone={stageTones[item.stage]}>{stageLabels[item.stage] ?? item.stage}</Chip></td>
               <td>{[item.visited, item.attempted, item.reached, item.confirmed].map((flag) => flag ? "○" : "—").join(" / ")}</td>

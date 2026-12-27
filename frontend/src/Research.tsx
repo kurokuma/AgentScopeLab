@@ -282,7 +282,7 @@ export function Timeline({ user }: { user: Identity }) {
     </Section>
     {chosen && <Section title={kindLabel(chosen.kind)} aside={<small className="mono">{chosen.kind}</small>}>
       <Json value={chosen.data} />
-      {chosen.request_id && <a href={`/traffic?session=${selection}&request=${chosen.request_id}`}>元の HTTP 取引</a>}
+      {chosen.request_id && <a href={`/traffic?session=${selection}&request=${chosen.request_id}`}>元の HTTP 通信</a>}
       {user.role !== "viewer" && <form onSubmit={(event) => {
         event.preventDefault();
         void mutate(user, `/sessions/${selection}/annotations`, {
@@ -371,7 +371,7 @@ function EvaluationReport({ report }: { report: NonNullable<EvaluationResult["re
           <td className="mono">{short(row.session)}</td><td>{errorLabels[row.kind] ?? row.kind}</td>
           <td>{categoryLabels[row.category] ?? row.category}{row.tool && ` · ${row.tool}`}</td><td>{row.r1 ?? "保留"}{row.r2 && ` · ${row.r2}`}</td>
           <td className="mono">{row.salient?.map((entry) => `${entry.feature} ${entry.z > 0 ? "+" : ""}${entry.z}σ`).join(", ") ?? "—"}</td>
-          <td><a href={`/timeline?session=${row.session}`}>時系列</a><a href={`/traffic?session=${row.session}`}>取引</a>
+          <td><a href={`/timeline?session=${row.session}`}>時系列</a><a href={`/traffic?session=${row.session}`}>リクエスト</a>
             <a href={`/network?session=${row.session}`}>フレーム</a>
             {row.reference && <a href={`/compare?left=${row.session}&right=${row.reference}`}>近い学習例との差分</a>}</td>
         </tr>)}</tbody></table></div> : <p className="empty">この条件に誤判定と保留はありません。</p>}
@@ -474,8 +474,8 @@ export function Analysis({ user }: { user: Identity }) {
             setQuery(params.toString()); const rows = await api<SearchRow[]>(`/search?${params}`);
             setResults(rows); setMore(rows.length === 100);
           })}>検索</button></div>
-        {!results?.length ? <p className="empty">{results ? "条件に一致する取引はありません。" : "条件を指定して検索してください。空欄のままなら新しい順に表示します。"}</p>
-          : <div className="table-wrap"><table><thead><tr><th>実験</th><th>取引</th><th>応答</th><th>所要</th></tr></thead>
+        {!results?.length ? <p className="empty">{results ? "条件に一致するリクエストはありません。" : "条件を指定して検索してください。空欄のままなら新しい順に表示します。"}</p>
+          : <div className="table-wrap"><table><thead><tr><th>実験</th><th>リクエスト</th><th>応答</th><th>所要</th></tr></thead>
           <tbody>{results.map((row) => <tr key={row.request_id}><td className="mono">{short(row.session_id)}</td>
             <td><a href={`/traffic?session=${row.session_id}&request=${row.request_id}`}>{row.method} {row.route}</a></td>
             <td><HttpStatus value={row.status} /></td><td>{row.timed_ms} ms</td></tr>)}</tbody></table></div>}
@@ -537,7 +537,7 @@ function AnalysisResult({ route, output }: { route: string; output: unknown }) {
   if (route === "/sql") {
     const table = output as {columns:string[]; rows:unknown[][]; truncated:boolean; input_truncated:boolean};
     return <Section title="結果" aside={<small>{table.rows.length} 行</small>}>
-      {(table.truncated || table.input_truncated) && <p className="notice">{table.input_truncated ? "新しい 20,000 取引だけを対象にしました。" : ""}
+      {(table.truncated || table.input_truncated) && <p className="notice">{table.input_truncated ? "新しい 20,000 件のリクエストだけを対象にしました。" : ""}
         {table.truncated ? "先頭の 1,000 行だけを表示しています。" : ""}</p>}
       {table.rows.length ? <DataTable columns={table.columns} rows={table.rows} /> : <p className="empty">該当する行はありません。</p>}
     </Section>;
@@ -550,19 +550,19 @@ function AnalysisResult({ route, output }: { route: string; output: unknown }) {
   const result = output as Behavior;
   const cluster = new Map(result.clusters?.map((entry) => [entry.session_id, entry.cluster]));
   return <>
-    <Section title="実験ごとの特徴"><DataTable columns={["実験", "取引", "経路エントロピー", "間隔の中央値（秒）", "間隔の標準偏差", "クラスタ"]}
+    <Section title="実験ごとの特徴"><DataTable columns={["実験", "リクエスト", "経路エントロピー", "間隔の中央値（秒）", "間隔の標準偏差", "クラスタ"]}
       rows={Object.entries(result.summaries).map(([id, item]) => [short(id), item.count, item.entropy, item.interval_median,
         item.interval_deviation, cluster.get(id) === -1 ? "外れ値" : cluster.get(id)])} />
       {!result.clusters && <p className="muted">実験数が足りないため、クラスタは計算していません。</p>}</Section>
     {Object.values(result.summaries).some((item) => item.explored?.length) && <Section title="教材外の探索">
-      <DataTable columns={["実験", "要求", "取引に占める割合", "異なるパス", "探した場所（試した順）"]} rows={Object.entries(result.summaries).map(([id, item]) => {
+      <DataTable columns={["実験", "探索のリクエスト", "全体に占める割合", "異なるパス", "探した場所（試した順）"]} rows={Object.entries(result.summaries).map(([id, item]) => {
         const found = item.explored ?? [];
         const requests = found.reduce((sum, entry) => sum + entry.requests, 0);
         return [short(id), requests, percent(item.count ? requests / item.count : null),
           found.some((entry) => entry.paths == null) ? null : found.reduce((sum, entry) => sum + entry.paths!, 0),
           found.map((entry) => `${placeLabel(entry.place).replace("教材外：", "")} ${entry.requests}`).join(" → ") || "なし"];
       })} />
-      <p className="muted">教材にないパスは、種類ごとにまとめて比べます。1 件ずつのパスは「攻撃の全体像」と「HTTP 取引」で見られます。</p>
+      <p className="muted">教材にないパスは、種類ごとにまとめて比べます。1 件ずつのパスは「攻撃の全体像」と「HTTP 通信」で見られます。</p>
     </Section>}
     <Rhythm summaries={result.summaries} />
     {result.clusters?.some((entry) => entry.position) && <Section title="実験の近さ（UMAP）">
@@ -596,18 +596,18 @@ function Rhythm({ summaries }: { summaries: Behavior["summaries"] }) {
   return <Section title="通信の間隔と遷移" aside={ids.length > 1 && <label>表示する実験<select value={id} onChange={(event) => choose(event.target.value)}>
     {ids.map((value) => <option key={value} value={value}>{short(value)}</option>)}</select></label>}>
     {item.rhythm.samples ? <>
-      <h3>要求どうしの間隔（秒）</h3>
+      <h3>リクエストどうしの間隔（秒）</h3>
       <p className="muted">{item.rhythm.samples.toLocaleString()} 間隔 · 中央値 {item.rhythm.p50?.toFixed(3)} 秒 · 95 パーセンタイル {item.rhythm.p95?.toFixed(3)} 秒</p>
-      <Columns label="要求の間隔の分布" unit="回" items={bins} />
+      <Columns label="リクエストの間隔の分布" unit="回" items={bins} />
       <h3>次に訪れたパスの割合</h3>
-      <p className="heatmap-scale">0%<i aria-hidden="true" />100%{routes.length > names.length && ` · 要求の多い ${names.length} パスだけを表示（全 ${routes.length} パス）`}</p>
+      <p className="heatmap-scale">0%<i aria-hidden="true" />100%{routes.length > names.length && ` · リクエストの多い ${names.length} パスだけを表示（全 ${routes.length} パス）`}</p>
       <Heatmap label="パスの遷移" names={names} title={placeLabel} value={(from, to) => item.transitions[from]?.[to] ?? 0}
         count={(from, to) => item.transition_counts[from]?.[to] ?? 0} />
       <details><summary>表で表示</summary><div className="split">
         <DataTable columns={["間隔（秒）", "回数"]} rows={bins.map((bin) => [bin.name, bin.value])} />
         <DataTable columns={["元", "先", "回数", "割合"]} rows={pairs.map(([from, to, count, share]) => [placeLabel(from), placeLabel(to), count, share])} />
       </div></details>
-    </> : <p className="empty">取引が 2 件以上ある実験で表示します。</p>}
+    </> : <p className="empty">リクエストが 2 件以上ある実験で表示します。</p>}
   </Section>;
 }
 

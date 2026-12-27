@@ -49,7 +49,7 @@ export function Scope({ arrivals, live, activity, playhead }: {
     const x = pointer.current;
     const found = x === undefined ? undefined : columns.current.find((column) => x >= column.left && x <= column.left + column.width + 2);
     setReading(found ? `${found.time}　${[...kinds].reverse().filter((kind) => found.counts[kind])
-      .map((kind) => `${activityLabels[kind]} ${found.counts[kind]}`).join("・") || "要求なし"}` : "");
+      .map((kind) => `${activityLabels[kind]} ${found.counts[kind]}`).join("・") || "リクエストなし"}` : "");
   }
 
   useEffect(() => {
@@ -122,7 +122,7 @@ export function Scope({ arrivals, live, activity, playhead }: {
   const point = (event: PointerEvent<HTMLCanvasElement>) => { pointer.current = event.nativeEvent.offsetX; read(); };
   return <div className="scope">
     <div className="scope-note"><span>{live ? "直近 60 秒" : "実験全体"} · 1 ブロック = {unit.toLocaleString()} 件</span><span>{reading}</span></div>
-    <div className="scope-view"><canvas ref={canvas} role="img" aria-label={live ? "直近 60 秒に届いた要求の種類別の件数" : "実験全体の要求の種類別の件数"}
+    <div className="scope-view"><canvas ref={canvas} role="img" aria-label={live ? "直近 60 秒に届いたリクエストの種類別の件数" : "実験全体のリクエストの種類別の件数"}
       onPointerMove={point} onPointerDown={point} onPointerLeave={() => { pointer.current = undefined; setReading(""); }} />
       {playhead !== undefined && <i className="playhead" style={{ left: `${playhead * 100}%` }} />}</div>
   </div>;

@@ -22,7 +22,7 @@ const dateFormat = new Intl.DateTimeFormat("ja-JP", {
 });
 const navigation: Array<[string, Array<[string, string, IconName]>]> = [
   ["観測", [
-    ["/dashboard", "稼働状況", "pulse"], ["/overview", "攻撃の全体像", "route"], ["/sessions", "セッション", "flask"], ["/traffic", "HTTP 取引", "swap"],
+    ["/dashboard", "稼働状況", "pulse"], ["/overview", "攻撃の全体像", "route"], ["/sessions", "セッション", "flask"], ["/traffic", "HTTP 通信", "swap"],
     ["/network", "パケットと接続", "network"], ["/replay", "再生", "play"],
   ]],
   ["教材と防御", [["/target", "教材", "book"], ["/defense", "防御", "shield"], ["/deception", "模擬応答", "mask"]]],
@@ -148,7 +148,7 @@ function Dashboard({ user, onSessionEnded }: { user: Identity; onSessionEnded: (
     <FirstRun />
     <dl className="stats">
       <div><dt>実験</dt><dd>{runs ? runs.length : "—"}{runs?.length === 100 && <small> 件以上</small>}</dd></div>
-      <div><dt>保存した HTTP 取引</dt><dd>{runs ? runs.reduce((sum, run) => sum + (run.quality.saved ?? 0), 0).toLocaleString() : "—"}</dd></div>
+      <div><dt>保存した HTTP 通信</dt><dd>{runs ? runs.reduce((sum, run) => sum + (run.quality.saved ?? 0), 0).toLocaleString() : "—"}</dd></div>
       <div><dt>実験外の通信</dt><dd>{collection?.outside_session.toLocaleString() ?? "—"}</dd></div>
       <div><dt>読み取れなかった記録</dt><dd>{collection?.unreadable_records.toLocaleString() ?? "—"}</dd></div>
     </dl>
@@ -171,7 +171,7 @@ function Dashboard({ user, onSessionEnded }: { user: Identity; onSessionEnded: (
         <div className="section-heading"><h2 id="recent-title">最近の実験</h2>
           {running ? <a href={`/sessions?session=${running.id}`}>記録中の実験を開く</a> : <a href="/sessions">すべて表示</a>}</div>
         {runs?.length ? <div className="table-wrap"><table>
-          <thead><tr><th>実験</th><th>攻撃</th><th>状態</th><th>取引</th><th>作成（JST）</th></tr></thead>
+          <thead><tr><th>実験</th><th>攻撃</th><th>状態</th><th>リクエスト</th><th>作成（JST）</th></tr></thead>
           <tbody>{runs.slice(0, 8).map((run) => <tr key={run.id}>
             <td><a className="mono" href={`/sessions?session=${run.id}`}>{run.id.slice(0, 8)}</a></td>
             <td><a href={`/overview?session=${run.id}`}>全体像</a></td>

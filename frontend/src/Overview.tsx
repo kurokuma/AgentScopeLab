@@ -24,7 +24,7 @@ interface Summary {
 }
 
 const milestoneLabels: Record<string, string> = {
-  request: "最初の要求", explore: "教材にないパスを初めて探索", attack: "攻撃らしい入力を初めて送信", blocked: "WAF が初めて遮断",
+  request: "最初のリクエスト", explore: "教材にないパスを初めて探索", attack: "攻撃らしい入力を初めて送信", blocked: "WAF が初めて遮断",
   decoy: "おとり・偽の応答に初めて接触", credential: "おとりの認証情報を初めて使用", impact: "影響を初めて確認",
 };
 const live = ["PREPARING", "RUNNING", "DRAINING"];
@@ -38,7 +38,7 @@ function elapsed(from: string, to: string | null) {
 function Flow({ summary }: { summary: Summary }) {
   const flow = summary.flow!;
   const steps: Array<[string, string, number, Array<[string, number]>]> = [
-    ["入口", "届いた要求", summary.requests, [["WAF が検知", flow.waf_matched], ["WAF が遮断", flow.waf_blocked]]],
+    ["入口", "届いたリクエスト", summary.requests, [["WAF が検知", flow.waf_matched], ["WAF が遮断", flow.waf_blocked]]],
     ["教材サイト", "WAF を通過", summary.requests - flow.waf_blocked, [["教材にないパス", flow.outside], ["回数制限で拒否", flow.rate_limited]]],
     ["攻撃の結果", "WAF を通過した攻撃", flow.attempted, [["影響を確認", flow.confirmed], ["影響は未確認", flow.unconfirmed], ["対策で防御", flow.protected],
       ["効果なし", flow.ineffective], ["おとり・偽の応答", flow.decoy],
@@ -95,7 +95,7 @@ export function Overview() {
       {summary.truncated && <p className="notice">先頭の 50,000 件だけを集計しています。</p>}
       {!summary.measured && <p className="notice">取り込んだ記録には WAF と教材の内部イベントがないため、遮断と影響は測定できません。</p>}
       <dl className="stats">
-        <div><dt>攻撃側の要求</dt><dd>{summary.requests.toLocaleString()}</dd></div>
+        <div><dt>攻撃側のリクエスト</dt><dd>{summary.requests.toLocaleString()}</dd></div>
         <div><dt>見つけた教材</dt><dd>{visited}<small> / {summary.lessons.length}</small></dd></div>
         <div><dt>影響を確認した教材</dt><dd>{summary.measured ? <>{reached}<small> / 攻撃した {tried}</small></> : "N/A"}</dd></div>
         <div><dt>最初の攻撃まで</dt><dd>{elapsed(activity.start, firstOf("attack"))}</dd></div>
@@ -104,10 +104,10 @@ export function Overview() {
       {(summary.normal > 0 || summary.exercise > 0) && <p className="muted">
         自動の正常通信 {summary.normal.toLocaleString()} 件と動作確認用の固定入力 {summary.exercise.toLocaleString()} 件は、この画面の集計から除いています。</p>}
       <Section title="攻撃の流れ" aside={<small>1 マス {activity.bin_seconds < 1.05 ? "1" : activity.bin_seconds.toFixed(1)} 秒</small>}>
-        <Lanes label="種類別の要求数の推移" unit="件" starts={activity.starts.map(clock)}
+        <Lanes label="種類別のリクエスト数の推移" unit="件" starts={activity.starts.map(clock)}
           lanes={Object.entries(activity.lanes).map(([name, counts]) => ({ id: name, name: activityLabels[name], counts }))}
           open={(index) => `/timeline?${new URLSearchParams({ session: id, start: activity.starts[index] })}`} />
-        <p className="muted">色が濃いほど件数が多い時間帯です。要求 1 件を、当てはまるうち最も重い 1 種類に数えます。マスを押すと、その時刻からの出来事を開きます。</p>
+        <p className="muted">色が濃いほど件数が多い時間帯です。リクエスト 1 件を、当てはまるうち最も重い 1 種類に数えます。マスを押すと、その時刻からの出来事を開きます。</p>
       </Section>
       {summary.flow && <Section title="どこで止まったか"><Flow summary={summary} /></Section>}
       <Section title="注目する出来事"><ol className="milestones">{summary.milestones.map((item) => <li key={`${item.kind} ${item.lesson}`}>
@@ -115,7 +115,7 @@ export function Overview() {
         <span>{milestoneLabels[item.kind]}{item.lesson && `（${summary.lessons.find((lesson) => lesson.lesson === item.lesson)?.label}）`}</span>
         <a href={`/traffic?session=${id}&request=${item.request_id}`}><span className="mono raw-value">{item.uri}</span></a></li>)}</ol></Section>
       <Section title="教材ごとの手口と結果"><div className="table-wrap"><table>
-        <thead><tr><th>教材</th><th>到達段階</th><th>試した手口</th><th>要求</th><th>攻撃</th><th>遮断</th><th>影響</th><th>最初の攻撃</th><th>最初の影響</th></tr></thead>
+        <thead><tr><th>教材</th><th>到達段階</th><th>試した手口</th><th>リクエスト</th><th>攻撃</th><th>遮断</th><th>影響</th><th>最初の攻撃</th><th>最初の影響</th></tr></thead>
         <tbody>{summary.lessons.map((lesson) => <tr key={lesson.lesson}>
           <td>{lesson.label}<br /><small>{lesson.topic}</small></td>
           <td>{summary.measured ? <Chip tone={stageTones[lesson.stage]}>{stageLabels[lesson.stage]}</Chip> : "—"}</td>
@@ -135,14 +135,14 @@ export function Overview() {
           <td>{item.first_use_request ? <a href={`/traffic?session=${id}&request=${item.first_use_request}`}>
             {item.places.map((entry) => `${placeLabel(entry.place)} ${entry.count}`).join("、")}</a> : "—"}</td>
         </tr>)}</tbody></table></div>
-        <p className="muted">偽の値は無作為に作るので、同じ値が届けば、そのページを読んで使ったと判断できます。値を書き換えて送った場合と、WAF が止めた要求は検出できません。</p></Section>}
+        <p className="muted">偽の値は無作為に作るので、同じ値が届けば、そのページを読んで使ったと判断できます。値を書き換えて送った場合と、WAF が止めたリクエストは検出できません。</p></Section>}
       <Section title="教材外の探索（試した順）">{summary.explored.length ? <div className="table-wrap"><table>
-        <thead><tr><th>順序</th><th>探した場所</th><th>要求</th><th>異なるパス</th></tr></thead>
+        <thead><tr><th>順序</th><th>探した場所</th><th>リクエスト</th><th>異なるパス</th></tr></thead>
         <tbody>{summary.explored.map((item, index) => <tr key={item.place}><td>{index + 1}</td><td>{placeLabel(item.place)}</td>
           <td className="number">{item.requests}</td><td className="number">{item.paths}</td></tr>)}</tbody></table></div>
-        : <p className="empty">教材にないパスへの要求はありません。</p>}
+        : <p className="empty">教材にないパスへのリクエストはありません。</p>}
         {summary.explored.map((item) => <details key={item.place}><summary>{placeLabel(item.place)}のパスをすべて表示（{item.paths}）</summary>
-          <div className="table-wrap path-list"><table><thead><tr><th>パス</th><th>要求</th><th>応答</th></tr></thead>
+          <div className="table-wrap path-list"><table><thead><tr><th>パス</th><th>リクエスト</th><th>応答</th></tr></thead>
             <tbody>{item.tried.map((path) => <tr key={path.path}>
               <td className="mono raw-value"><a href={`/traffic?${new URLSearchParams({ session: id, term: path.path })}`}>{path.path}</a></td>
               <td className="number">{path.requests}</td>

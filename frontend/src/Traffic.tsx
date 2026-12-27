@@ -28,7 +28,7 @@ const RequestRow = memo(function RequestRow({ event, open, chosen }: { event: Ro
   const kind = kindOf(event.verdict), uri = target(event.data), text = readable(uri), query = text.indexOf("?");
   const agent = event.data.details?.request_headers?.find(([name]) => name.toLowerCase() === "user-agent")?.[1];
   return <tr className={`kind-${kind}${event.fresh ? " fresh" : ""}`} aria-selected={chosen} onClick={() => open(event)}>
-    <td className="col-time"><button className="text-button" aria-label={`取引 ${event.seq} の詳細`} onClick={(click) => { click.stopPropagation(); open(event); }}>
+    <td className="col-time"><button className="text-button" aria-label={`リクエスト ${event.seq} の詳細`} onClick={(click) => { click.stopPropagation(); open(event); }}>
       {event.data.received_at ? milliseconds.format(new Date(event.data.received_at)) : event.seq}</button></td>
     <td className="col-kind"><i aria-hidden="true" />{labelled(event.verdict?.activity ?? "browse", shortLabels)}</td>
     <td className="col-method">{event.data.method}</td>
@@ -179,7 +179,7 @@ function Rate({ arrivals, live, activity, total }: { arrivals: RefObject<Arrival
 
 function TransactionFilter({ initial, apply }: { initial: Filter; apply: (filter: Filter) => void }) {
   const [draft, setDraft] = useState(initial);
-  return <form className="actions" role="search" aria-label="HTTP 取引の絞り込み" onSubmit={(event) => { event.preventDefault(); apply({ ...draft, term: draft.term.trim() }); }}>
+  return <form className="actions" role="search" aria-label="HTTP 通信の絞り込み" onSubmit={(event) => { event.preventDefault(); apply({ ...draft, term: draft.term.trim() }); }}>
     <label>URL・メソッド・リクエスト ID<input value={draft.term} maxLength={8192} onChange={(event) => setDraft({ ...draft, term: event.target.value })} /></label>
     <label>判定<select value={draft.found} onChange={(event) => setDraft({ ...draft, found: event.target.value })}>
       <option value="">すべて</option><option value="attack">攻撃の型を含む入力</option><option value="blocked">WAF が遮断</option>
@@ -213,7 +213,7 @@ export function Traffic() {
     const identifier = new URLSearchParams(location.search).get("request");
     if (identifier) api<{ transaction: Observation & { session_id: string } }>(`/requests/${identifier}`).then(({ transaction }) => {
       setSelected(transaction.session_id); setDetail(transaction);
-    }).catch(() => setError("指定された取引を取得できませんでした。"));
+    }).catch(() => setError("指定されたリクエストを取得できませんでした。"));
   }, []);
   useEffect(() => {
     let current = true;
@@ -245,7 +245,7 @@ export function Traffic() {
   const close = useCallback(() => setDetail(undefined), []);
 
   return <main className="workspace">
-    <div className="page-heading"><h1>HTTP 取引</h1><div className="actions">
+    <div className="page-heading"><h1>HTTP 通信</h1><div className="actions">
       {selected && <SessionState state={selected.state} />}
       <RunSelect runs={sessions ?? []} value={selectedId} select={choose} title="実験" /></div></div>
     <Guide />
@@ -273,19 +273,19 @@ export function Traffic() {
             新着 {waiting >= liveLimit ? `${liveLimit} 件以上` : `${waiting} 件`}を表示</button>}
           <button aria-pressed={held} onClick={() => settle(!held)}>{held ? "再開" : "一時停止"}</button></span>}
       </div>
-      {failed && <p className="error" role="alert">取引を取得できませんでした。</p>}
+      {failed && <p className="error" role="alert">リクエストを取得できませんでした。</p>}
       {events.length ? <div className="stream" ref={list} onScroll={(event) => { scrolled.current = event.currentTarget.scrollTop > 40; settle(held); }}><table>
         <thead><tr><th className="col-time">時刻</th><th className="col-kind">判定</th><th className="col-method">メソッド</th><th className="col-url">URL</th><th className="col-reason">手がかり</th>
           <th className="col-status">応答</th><th className="col-took">所要時間</th><th className="col-agent">User-Agent</th></tr></thead>
         <tbody>{events.map((event) => <RequestRow key={event.seq} event={event} open={open} chosen={event.request_id === detail?.request_id} />)}</tbody>
-      </table></div> : page && <p className="idle">{filtered ? "条件に一致する取引はありません。"
+      </table></div> : page && <p className="idle">{filtered ? "条件に一致するリクエストはありません。"
         : selected.state === "DRAFT" ? <>まだ始まっていません。<a href={`/sessions?session=${selected.id}`}>セッション</a>で「開始」を押してください。</>
-          : live ? <>http://{location.hostname}:8080/ への要求を待っています<i className="cursor" aria-hidden="true" /></> : "この実験の HTTP 取引はありません。"}</p>}
+          : live ? <>http://{location.hostname}:8080/ へのリクエストを待っています<i className="cursor" aria-hidden="true" /></> : "この実験の HTTP 通信はありません。"}</p>}
       {page?.more && events.length > 0 && <button disabled={busy} onClick={() => {
         setBusy(true);
         if (live) settle(true); // New rows would push out the older ones that were asked for.
-        void loadOlder().catch(() => setError("過去の取引を取得できませんでした。")).finally(() => setBusy(false));
-      }}>過去の取引を読み込む</button>}
+        void loadOlder().catch(() => setError("過去のリクエストを取得できませんでした。")).finally(() => setBusy(false));
+      }}>過去のリクエストを読み込む</button>}
     </section>}
     {detail && <TransactionDetail sessionId={selectedId} observation={detail} close={close} />}
   </main>;

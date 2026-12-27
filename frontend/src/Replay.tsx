@@ -251,12 +251,12 @@ export function Replay() {
       <div className="section-heading"><h2>記録イベント</h2>
         <span>{Math.max(0, cursor - first + 1)} / {Math.max(0, last - first + 1)} 件</span></div>
       {display.length ? <div className="table-wrap"><table>
-        <thead><tr><th>実験</th><th>相対時刻</th><th>判定</th><th>種別</th><th>取引</th><th>応答</th></tr></thead>
+        <thead><tr><th>実験</th><th>相対時刻</th><th>判定</th><th>種別</th><th>リクエスト</th><th>応答</th></tr></thead>
         <tbody>{display.map(({ lane, ms, record, session }) => <tr key={`${lane}-${record.seq}`}>
           <td><Chip tone={lane === "A" ? "info" : "warn"}>{lane}</Chip></td><td>{time(ms)}</td>
           <td className={`col-kind kind-${kindOf(record.verdict)}`}>{record.verdict && <><i aria-hidden="true" />{labelled(record.verdict.activity, shortLabels)}</>}</td><td>{record.kind}</td>
           <td>{record.request_id ? <a href={`/network?session=${session}&request=${record.request_id}`}>
-            {record.data.method ?? ""} {record.data.route ?? `取引 ${record.seq}`}
+            {record.data.method ?? ""} {record.data.route ?? `リクエスト ${record.seq}`}
           </a> : "—"}</td><td><HttpStatus value={record.data.status} /></td>
         </tr>)}</tbody>
       </table></div> : <p className="empty">{loading ? "記録を読み込んでいます。" : events.length ? "再生位置までのイベントはありません。" : "表示できる記録がありません。"}</p>}

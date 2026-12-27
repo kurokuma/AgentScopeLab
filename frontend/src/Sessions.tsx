@@ -131,7 +131,7 @@ export function Sessions({ user }: { user: Identity }) {
 
   async function remove(target: Session) {
     const impact = await api<Impact>(`/sessions/${target.id}/deletion`);
-    const parts = [`HTTP 取引 ${impact.transactions} 件`, impact.annotations && `注釈 ${impact.annotations} 件`, impact.labels && "登録した正解",
+    const parts = [`HTTP 通信 ${impact.transactions} 件`, impact.annotations && `注釈 ${impact.annotations} 件`, impact.labels && "登録した正解",
       impact.exports && `作成済みの出力 ${impact.exports} 件`, impact.evaluations && `この実験を使った盲検評価 ${impact.evaluations} 件`,
       impact.analyses && `この実験を使った行動分析 ${impact.analyses} 件`].filter(Boolean);
     if (!window.confirm(`実験 ${target.id.slice(0, 8)} を完全に削除します。元に戻せません。\n\n削除するもの:\n・${parts.join("\n・")}\n・この実験の PCAPNG と索引\n\n${
@@ -224,9 +224,9 @@ export function Sessions({ user }: { user: Identity }) {
             <div><dt>HTTP 収集器</dt><dd>{quality ? (quality.collector_ready ? "受付可" : "準備中") : "—"}</dd></div>
             <div><dt>PCAPNG</dt><dd>{captureStates[selected.quality.packet_capture?.state ?? ""] ?? selected.quality.packet_capture?.state ?? "—"}</dd></div>
           </dl>
-          {selected.state === "DRAFT" ? <p className="muted">「開始」を押すと記録が始まります。それまでの要求は、この実験には入りません。</p>
+          {selected.state === "DRAFT" ? <p className="muted">「開始」を押すと記録が始まります。それまでのリクエストは、この実験には入りません。</p>
             : <nav className="link-grid" aria-label="この実験を調べる">
-              <a className="button" href={`/traffic?session=${selected.id}`}><Icon name="swap" />{active(selected) ? "受信をライブで見る" : "HTTP 取引を見る"}</a>
+              <a className="button" href={`/traffic?session=${selected.id}`}><Icon name="swap" />{active(selected) ? "受信をライブで見る" : "HTTP 通信を見る"}</a>
               <a className="button" href={`/overview?session=${selected.id}`}><Icon name="route" />攻撃の全体像</a>
               <a className="button" href={`/timeline?session=${selected.id}`}><Icon name="timeline" />多層タイムライン</a>
               <a className="button" href={`/network?session=${selected.id}`}><Icon name="network" />パケットと接続</a>

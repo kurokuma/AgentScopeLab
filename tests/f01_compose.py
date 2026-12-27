@@ -105,8 +105,8 @@ def verify_browser(password, chrome, send_sample=None, packet_run=None, educatio
                 if packet_run:
                     session = packet_run["session"]
                     page.goto(f"{BROWSER_ORIGIN}/network?session={session}&request={packet_run['request']}")
-                    expect(page.get_by_role("heading", name="HTTP 取引の関連フレーム")).to_be_visible()
-                    expect(page.get_by_text("取引を特定", exact=True).last).to_be_visible()
+                    expect(page.get_by_role("heading", name="HTTP 通信の関連フレーム")).to_be_visible()
+                    expect(page.get_by_text("リクエストを特定", exact=True).last).to_be_visible()
                     page.get_by_role("button", name=re.compile(r"ファイル \d+ · フレーム \d+")).first.click()
                     expect(page.get_by_role("region", name="フレーム詳細")).to_be_visible()
                     requested = []
@@ -115,13 +115,13 @@ def verify_browser(password, chrome, send_sample=None, packet_run=None, educatio
                     expect(page.get_by_role("heading", name="記録の再生")).to_be_visible()
                     page.get_by_role("button", name="1 件進める").click()
                     expect(page.get_by_text("1 / 6 件", exact=True)).to_be_visible()
-                    expect(page.get_by_role("img", name=re.compile("攻撃元から標的へ届いた要求"))).to_have_count(1)
+                    expect(page.get_by_role("img", name=re.compile("攻撃元から標的へ届いたリクエスト"))).to_have_count(1)
                     page.get_by_label("B 実験").select_option(packet_run["compare"])
                     expect(page.get_by_text("0 / 7 件", exact=True)).to_be_visible()
                     page.get_by_label("再生速度").select_option("10")
                     page.get_by_role("button", name="再生", exact=True).click()
                     expect(page.get_by_text("7 / 7 件", exact=True)).to_be_visible(timeout=10000)
-                    expect(page.get_by_role("img", name=re.compile("攻撃元から標的へ届いた要求"))).to_have_count(2)
+                    expect(page.get_by_role("img", name=re.compile("攻撃元から標的へ届いたリクエスト"))).to_have_count(2)
                     assert all(url.startswith(BROWSER_ORIGIN + "/") for url in requested), requested
                 if education_run:
                     page.goto(f"{BROWSER_ORIGIN}/traffic?session={education_run['session']}")

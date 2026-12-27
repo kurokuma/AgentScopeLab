@@ -39,14 +39,14 @@ interface Link { frame_availability: string; reason: string | null; stream: numb
 type ExtractMode = "request" | "stream" | "range" | "around_request";
 
 const confidence: Record<string, string> = {
-  exact: "取引を特定", candidate: "候補", connection_only: "接続のみ",
+  exact: "リクエストを特定", candidate: "候補", connection_only: "接続のみ",
   unmatched: "対応なし", not_collected: "未取得",
 };
 const confidenceTones: Record<string, Tone> = { exact: "good", candidate: "warn", connection_only: "info" };
 const reasons: Record<string, string> = {
-  ingress_response_id_and_http_pair: "入口が発行した応答 ID と HTTP の要求・応答が一致",
+  ingress_response_id_and_http_pair: "入口が発行した応答 ID と HTTP のリクエスト・応答が一致",
   encrypted_payload: "TLS 区間に HTTP の境界は現れません",
-  multiplexed_or_unsupported_protocol: "多重化・未対応のため取引境界は不明",
+  multiplexed_or_unsupported_protocol: "多重化・未対応のためリクエストの境界は不明",
   multiple_connection_generations: "同じ 5 タプルに複数の接続候補",
   capture_tuple_or_window_missing: "取得範囲内に接続の候補がありません",
   tuple_and_time_only: "接続と時刻による候補",
@@ -131,7 +131,7 @@ export function Network({ user }: {user: Identity}) {
   }
 
   async function extract(mode: ExtractMode) {
-    if (!window.confirm("生のパケットを出力します。選択した区間には別の取引や秘密情報が含まれる場合があります。")) return;
+    if (!window.confirm("生のパケットを出力します。選択した区間には別のリクエストや秘密情報が含まれる場合があります。")) return;
     setBusy(true);
     setError("");
     try {
@@ -199,8 +199,8 @@ export function Network({ user }: {user: Identity}) {
       {status.excluded_file_ids?.length ? <p>利用できない分割ファイル {status.excluded_file_ids.join(", ")}</p> : null}
     </section>}
     {activeRequest && link && <section className="panel">
-      <div className="section-heading"><h2>HTTP 取引の関連フレーム</h2><Chip tone={confidenceTones[link.frame_availability]}>{confidence[link.frame_availability]}</Chip></div>
-      <p>{link.reason ? reasons[link.reason] ?? link.reason : "取引に対応するフレームは取得されていません。"}</p>
+      <div className="section-heading"><h2>HTTP 通信の関連フレーム</h2><Chip tone={confidenceTones[link.frame_availability]}>{confidence[link.frame_availability]}</Chip></div>
+      <p>{link.reason ? reasons[link.reason] ?? link.reason : "リクエストに対応するフレームは取得されていません。"}</p>
       <div className="actions">{link.frames.map((ref) =>
         <button key={ref.merged_frame} onClick={() => void show(ref.file_id, ref.frame)}>ファイル {ref.file_id} · フレーム {ref.frame}</button>)}
         {link.stream !== null && <button onClick={() => selectConnection(link.stream ?? undefined)}>TCP ストリームを表示</button>}

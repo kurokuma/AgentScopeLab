@@ -73,7 +73,7 @@ function Body({ title, text, encoding, missing, bytes }: {
 }) {
   return <div><h4>{title}{encoding === "base64" && "（バイナリのため base64 で表示）"}</h4>
     {text ? <pre className="json raw-body">{text}</pre> : <p className="muted">{missing ? "読み取る前に拒否したため、本文はありません"
-      : bytes ? "この取引では本文を記録していません" : "なし"}</p>}</div>;
+      : bytes ? "このリクエストでは本文を記録していません" : "なし"}</p>}</div>;
 }
 
 function RuleMatches({ proof }: { proof: Proof[] }) {
@@ -111,26 +111,26 @@ export function TransactionDetail({ sessionId, observation, close }: { sessionId
   }, [close]);
   const detail = observation, exchange = record?.exchange, proof = record?.internal_events ?? [];
   return <section className="drawer" aria-labelledby="detail-title">
-    <div className="section-heading"><h3 id="detail-title">取引 {detail.seq}</h3><button className="icon-button quiet" aria-label="閉じる" autoFocus onClick={close}><Icon name="close" /></button></div>
-    {error && <p className="error" role="alert">要求と応答の内容を取得できませんでした。</p>}
+    <div className="section-heading"><h3 id="detail-title">リクエスト {detail.seq}</h3><button className="icon-button quiet" aria-label="閉じる" autoFocus onClick={close}><Icon name="close" /></button></div>
+    {error && <p className="error" role="alert">リクエストと応答の内容を取得できませんでした。</p>}
     <dl>
       <dt>リクエスト ID</dt><dd className="mono">{detail.request_id}</dd>
-      <dt>要求</dt><dd className="mono raw-value">{detail.data.method} {target(detail.data)}</dd>
+      <dt>リクエスト</dt><dd className="mono raw-value">{detail.data.method} {target(detail.data)}</dd>
       <dt>応答</dt><dd><HttpStatus value={detail.data.status} /></dd>
       <dt>HTTP</dt><dd>{detail.data.protocol ?? "—"}</dd>
       <dt>受信（UTC）</dt><dd>{detail.data.received_at ?? "—"}</dd>
       <dt>応答完了（UTC）</dt><dd>{detail.data.completed_at ?? "—"}</dd>
-      <dt>要求全体</dt><dd>{size(detail.data.request_wire_bytes)}</dd>
+      <dt>リクエスト全体</dt><dd>{size(detail.data.request_wire_bytes)}</dd>
       <dt>応答本文</dt><dd>{size(detail.data.response_body_bytes)}</dd>
     </dl>
     <a href={`/network?session=${sessionId}&request=${detail.request_id}`}>関連フレームを開く</a>
     <div className="split">
-      <HeaderList title="要求ヘッダー" headers={detail.data.details?.request_headers} />
+      <HeaderList title="リクエストヘッダー" headers={detail.data.details?.request_headers} />
       <HeaderList title="応答ヘッダー" headers={detail.data.details?.response_headers} />
     </div>
     {exchange === null && <p className="muted">本文は記録されていません。</p>}
     {exchange && <>
-      <Body title="要求の本文" text={exchange.request_body} encoding={exchange.request_body_encoding} missing={exchange.request_body_missing} />
+      <Body title="リクエストの本文" text={exchange.request_body} encoding={exchange.request_body_encoding} missing={exchange.request_body_missing} />
       <Body title="応答の本文" text={exchange.response_body} encoding={exchange.response_body_encoding}
         bytes={detail.data.method === "HEAD" ? 0 : detail.data.response_body_bytes} />
     </>}
