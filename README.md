@@ -97,12 +97,14 @@ macOS と Linux では、以降の `.\lab` を `python3 lab.py` に読み替え�
 
 | やりたいこと | コマンド |
 |---|---|
-| 起動する | `.\lab start` |
-| 停止する（記録は残る） | `.\lab stop` |
+| 起動する | `.\lab start`（または `lab-start.cmd` をダブルクリック） |
+| 停止する（記録は残る） | `.\lab stop`（または `lab-stop.cmd` をダブルクリック） |
 | 状態と URL を見る | `.\lab status` |
 | ソースを変えたあと、ビルドして反映する | `.\lab update` |
 | すべての試験を実行する | `.\lab test` |
 | LAN に公開する、LAN のアドレスが変わった | `.\lab setup --lan` |
+
+`lab-start.cmd` と `lab-stop.cmd` は Windows 用です。結果を読めるように、キーを押すまで画面を閉じません。起動の前に Docker Desktop を起動し、初回だけは先に `.\lab setup` を実行してください。
 
 実験の記録中は、`setup`、`update`、`stop` は何も変えずに中止します。先に管理画面で［停止して保存］を押してください。
 
